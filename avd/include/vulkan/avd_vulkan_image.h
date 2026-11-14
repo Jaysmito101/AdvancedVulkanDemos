@@ -61,6 +61,8 @@ typedef struct {
 } AVD_VulkanImage;
 
 AVD_VulkanImageCreateInfo avdVulkanImageGetDefaultCreateInfo(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, const char *label);
+// Checks the required flags in the format's optimal-tiling feature set.
+bool avdVulkanImageSupportsFormatFeatures(AVD_Vulkan *vulkan, VkFormat format, VkFormatFeatureFlags requiredFeatures);
 AVD_Bool avdVulkanImageIsFormatBiplanar(VkFormat format);
 AVD_Bool avdVulkanImageIsFormatTriplanar(VkFormat format);
 AVD_Bool avdVulkanImageGetPlaneFormats(VkFormat format, AVD_Size planeIndex, VkFormat *outFormatPlane0);

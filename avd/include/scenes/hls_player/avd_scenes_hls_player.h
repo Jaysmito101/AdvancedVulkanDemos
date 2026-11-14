@@ -13,9 +13,9 @@
 
 #include "scenes/hls_player/avd_scene_hls_player_context.h"
 
+#include "common/avd_fps_camera.h"
 #include "vulkan/avd_vulkan_image.h"
 #include "vulkan/avd_vulkan_video.h"
-#include "common/avd_fps_camera.h"
 
 #define AVD_SCENE_HLS_PLAYER_MAX_SOURCES 4
 #define AVD_SCENE_HLS_PLAYER_SAVE_SEGMENTS_TO_DISK

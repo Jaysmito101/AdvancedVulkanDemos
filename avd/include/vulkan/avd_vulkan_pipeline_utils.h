@@ -38,6 +38,12 @@ bool avdPipelineUtilsCreateGraphicsPipelineLayout(
     VkDescriptorSetLayout *descriptorSetLayouts,
     size_t descriptorSetLayoutCount,
     uint32_t pushConstantSize);
+bool avdPipelineUtilsCreateComputePipelineLayout(
+    VkPipelineLayout *pipelineLayout,
+    VkDevice device,
+    VkDescriptorSetLayout *descriptorSetLayouts,
+    size_t descriptorSetLayoutCount,
+    uint32_t pushConstantSize);
 bool avdPipelineUtilsCreateGenericGraphicsPipeline(
     VkPipeline *pipeline,
     VkPipelineLayout layout,
@@ -48,6 +54,12 @@ bool avdPipelineUtilsCreateGenericGraphicsPipeline(
     const char *fragShaderAsset,
     AVD_ShaderCompilationOptions *compilationOptions,
     AVD_VulkanPipelineCreationInfo *creationInfo);
+bool avdPipelineUtilsCreateComputePipeline(
+    VkPipeline *pipeline,
+    VkPipelineLayout layout,
+    VkDevice device,
+    const char *computeShaderAsset,
+    AVD_ShaderCompilationOptions *compilationOptions);
 
 bool avdPipelineUtilsCreateGraphicsLayoutAndPipeline(
     VkPipelineLayout *pipelineLayout,
@@ -62,6 +74,15 @@ bool avdPipelineUtilsCreateGraphicsLayoutAndPipeline(
     const char *fragShaderAsset,
     AVD_ShaderCompilationOptions *compilationOptions,
     AVD_VulkanPipelineCreationInfo *creationInfo);
+bool avdPipelineUtilsCreateComputeLayoutAndPipeline(
+    VkPipelineLayout *pipelineLayout,
+    VkPipeline *pipeline,
+    VkDevice device,
+    VkDescriptorSetLayout *descriptorSetLayouts,
+    size_t descriptorSetLayoutCount,
+    uint32_t pushConstantSize,
+    const char *computeShaderAsset,
+    AVD_ShaderCompilationOptions *compilationOptions);
 
 bool avdCreateDescriptorSetLayout(
     VkDescriptorSetLayout *descriptorSetLayout,
@@ -76,6 +97,8 @@ bool avdAllocateDescriptorSet(
     VkDescriptorSet *descriptorSet);
 
 bool avdWriteImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo);
+// imageInfo must use a storage-image compatible layout, typically VK_IMAGE_LAYOUT_GENERAL.
+bool avdWriteStorageImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo);
 bool avdWriteBufferDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorBufferInfo *bufferInfo);
 bool avdWriteUniformBufferDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorBufferInfo *bufferInfo);
 

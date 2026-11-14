@@ -21,7 +21,7 @@ typedef struct {
 
     AVD_Bool freezeAxis[3];
     AVD_Bool invertAxis[3];
-    
+
     AVD_Vector3 cameraDirection;
     AVD_Matrix4x4 matrix;
 } AVD_FpsCamera;

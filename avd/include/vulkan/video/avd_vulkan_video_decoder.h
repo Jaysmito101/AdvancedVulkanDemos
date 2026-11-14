@@ -64,13 +64,13 @@ typedef struct {
 } AVD_VulkanVideoDecoderChunk;
 
 typedef struct {
-    StdVideoH264PictureParameterSet* ppsArray;
-    StdVideoH264ScalingLists* scalingListsArray;
+    StdVideoH264PictureParameterSet *ppsArray;
+    StdVideoH264ScalingLists *scalingListsArray;
     AVD_Size ppsCapacity;
 
-    StdVideoH264SequenceParameterSet* spsArray;
-    StdVideoH264SequenceParameterSetVui* vuiArray;
-    StdVideoH264HrdParameters* hrdArray;
+    StdVideoH264SequenceParameterSet *spsArray;
+    StdVideoH264SequenceParameterSetVui *vuiArray;
+    StdVideoH264HrdParameters *hrdArray;
     AVD_Size spsCapacity;
 } AVD_VulkanVideoDecoderVideoSessionData;
 
@@ -104,8 +104,7 @@ typedef struct {
 bool avdVulkanVideoDecoderSessionDataEnsureSize(
     AVD_VulkanVideoDecoderVideoSessionData *sessionData,
     AVD_Size ppsCount,
-    AVD_Size spsCount
-);
+    AVD_Size spsCount);
 void avdVulkanVideoDecoderSessionDataDestroy(AVD_VulkanVideoDecoderVideoSessionData *sessionData);
 
 bool avdVulkanVideoDecodedFrameCreate(
