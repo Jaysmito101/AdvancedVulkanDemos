@@ -237,6 +237,41 @@ bool avdPipelineUtilsCreateGraphicsPipelineLayout(
     return true;
 }
 
+bool avdPipelineUtilsCreateComputePipelineLayout(
+    VkPipelineLayout *pipelineLayout,
+    VkDevice device,
+    VkDescriptorSetLayout *descriptorSetLayouts,
+    size_t descriptorSetLayoutCount,
+    uint32_t pushConstantSize)
+{
+    AVD_ASSERT(pipelineLayout != NULL);
+    AVD_ASSERT(device != VK_NULL_HANDLE);
+    AVD_ASSERT(descriptorSetLayoutCount == 0 || descriptorSetLayouts != NULL);
+
+    VkPushConstantRange pushConstantRange = {
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .offset     = 0,
+        .size       = pushConstantSize,
+    };
+
+    VkPipelineLayoutCreateInfo pipelineLayoutInfo = {
+        .sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount         = (uint32_t)descriptorSetLayoutCount,
+        .pSetLayouts            = descriptorSetLayouts,
+        .pushConstantRangeCount = pushConstantSize > 0 ? 1u : 0u,
+        .pPushConstantRanges    = pushConstantSize > 0 ? &pushConstantRange : NULL,
+    };
+
+    VkResult result = vkCreatePipelineLayout(device, &pipelineLayoutInfo, NULL, pipelineLayout);
+    AVD_CHECK_VK_RESULT(result, "Failed to create compute pipeline layout");
+    AVD_DEBUG_VK_SET_OBJECT_NAME(
+        VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+        *pipelineLayout,
+        "[PipelineLayout][Core]:Vulkan/Pipeline/ComputeLayout");
+
+    return true;
+}
+
 bool avdPipelineUtilsCreateGenericGraphicsPipeline(
     VkPipeline *pipeline,
     VkPipelineLayout layout,
@@ -333,6 +368,44 @@ bool avdPipelineUtilsCreateGenericGraphicsPipeline(
     return true;
 }
 
+bool avdPipelineUtilsCreateComputePipeline(
+    VkPipeline *pipeline,
+    VkPipelineLayout layout,
+    VkDevice device,
+    const char *computeShaderAsset,
+    AVD_ShaderCompilationOptions *compilationOptions)
+{
+    AVD_ASSERT(pipeline != NULL);
+    AVD_ASSERT(layout != VK_NULL_HANDLE);
+    AVD_ASSERT(device != VK_NULL_HANDLE);
+    AVD_ASSERT(computeShaderAsset != NULL);
+
+    VkShaderModule computeShaderModule = VK_NULL_HANDLE;
+    AVD_CHECK(avdShaderModuleCreate(device, computeShaderAsset, compilationOptions, &computeShaderModule));
+
+    VkPipelineShaderStageCreateInfo computeShaderStage = {0};
+    AVD_CHECK(avdPipelineUtilsShaderStage(&computeShaderStage, computeShaderModule, VK_SHADER_STAGE_COMPUTE_BIT));
+
+    VkComputePipelineCreateInfo pipelineInfo = {
+        .sType              = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage              = computeShaderStage,
+        .layout             = layout,
+        .basePipelineHandle = VK_NULL_HANDLE,
+        .basePipelineIndex  = -1,
+    };
+
+    VkResult result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, NULL, pipeline);
+    vkDestroyShaderModule(device, computeShaderModule, NULL);
+    AVD_CHECK_VK_RESULT(result, "Failed to create compute pipeline for shader %s", computeShaderAsset);
+    AVD_DEBUG_VK_SET_OBJECT_NAME(
+        VK_OBJECT_TYPE_PIPELINE,
+        *pipeline,
+        "[Pipeline][Core]:Vulkan/Pipeline/Compute/%s",
+        computeShaderAsset);
+
+    return true;
+}
+
 bool avdPipelineUtilsCreateGraphicsLayoutAndPipeline(
     VkPipelineLayout *pipelineLayout,
     VkPipeline *pipeline,
@@ -374,6 +447,41 @@ bool avdPipelineUtilsCreateGraphicsLayoutAndPipeline(
     return true;
 }
 
+bool avdPipelineUtilsCreateComputeLayoutAndPipeline(
+    VkPipelineLayout *pipelineLayout,
+    VkPipeline *pipeline,
+    VkDevice device,
+    VkDescriptorSetLayout *descriptorSetLayouts,
+    size_t descriptorSetLayoutCount,
+    uint32_t pushConstantSize,
+    const char *computeShaderAsset,
+    AVD_ShaderCompilationOptions *compilationOptions)
+{
+    AVD_ASSERT(pipelineLayout != NULL);
+    AVD_ASSERT(pipeline != NULL);
+    AVD_ASSERT(device != VK_NULL_HANDLE);
+    AVD_ASSERT(computeShaderAsset != NULL);
+
+    AVD_CHECK(avdPipelineUtilsCreateComputePipelineLayout(
+        pipelineLayout,
+        device,
+        descriptorSetLayouts,
+        descriptorSetLayoutCount,
+        pushConstantSize));
+    if (!avdPipelineUtilsCreateComputePipeline(
+            pipeline,
+            *pipelineLayout,
+            device,
+            computeShaderAsset,
+            compilationOptions)) {
+        vkDestroyPipelineLayout(device, *pipelineLayout, NULL);
+        *pipelineLayout = VK_NULL_HANDLE;
+        return false;
+    }
+
+    return true;
+}
+
 bool avdWriteImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo)
 {
     AVD_ASSERT(writeDescriptorSet != NULL);
@@ -387,6 +495,28 @@ bool avdWriteImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDesc
         .dstArrayElement  = 0,
         .descriptorCount  = 1,
         .descriptorType   = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .pImageInfo       = imageInfo,
+        .pBufferInfo      = NULL,
+        .pTexelBufferView = NULL,
+    };
+
+    return true;
+}
+
+bool avdWriteStorageImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo)
+{
+    AVD_ASSERT(writeDescriptorSet != NULL);
+    AVD_ASSERT(descriptorSet != VK_NULL_HANDLE);
+    AVD_ASSERT(imageInfo != NULL);
+
+    *writeDescriptorSet = (VkWriteDescriptorSet){
+        .sType            = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .pNext            = NULL,
+        .dstSet           = descriptorSet,
+        .dstBinding       = binding,
+        .dstArrayElement  = 0,
+        .descriptorCount  = 1,
+        .descriptorType   = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         .pImageInfo       = imageInfo,
         .pBufferInfo      = NULL,
         .pTexelBufferView = NULL,
