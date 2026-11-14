@@ -76,6 +76,19 @@ AVD_VulkanImageCreateInfo avdVulkanImageGetDefaultCreateInfo(uint32_t width, uin
     return info;
 }
 
+bool avdVulkanImageSupportsFormatFeatures(AVD_Vulkan *vulkan, VkFormat format, VkFormatFeatureFlags requiredFeatures)
+{
+    AVD_ASSERT(vulkan != NULL);
+    AVD_ASSERT(vulkan->physicalDevice != VK_NULL_HANDLE);
+    AVD_ASSERT(format != VK_FORMAT_UNDEFINED);
+    AVD_ASSERT(requiredFeatures != 0);
+
+    VkFormatProperties formatProperties = {0};
+    vkGetPhysicalDeviceFormatProperties(vulkan->physicalDevice, format, &formatProperties);
+
+    return (formatProperties.optimalTilingFeatures & requiredFeatures) == requiredFeatures;
+}
+
 bool avdVulkanImageCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, AVD_VulkanImageCreateInfo createInfo)
 {
     AVD_ASSERT(vulkan != NULL);
@@ -365,6 +378,10 @@ bool avdVulkanImageTransitionLayout(AVD_VulkanImage *image, VkCommandBuffer comm
             // Make sure any shader reads from the image have been finished
             barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
             break;
+        case VK_IMAGE_LAYOUT_GENERAL:
+            // General layout may be used for shader reads and storage image writes
+            barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            break;
         default:
             // Other source layouts aren't handled (yet)
             // AVD_LOG_WARN("Unhandled old layout transition: %d", oldLayout);
@@ -408,6 +425,10 @@ bool avdVulkanImageTransitionLayout(AVD_VulkanImage *image, VkCommandBuffer comm
                 barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             }
             barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_GENERAL:
+            // General layout may be used for shader reads and storage image writes
+            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             break;
         default:
             // Other source layouts aren't handled (yet)
