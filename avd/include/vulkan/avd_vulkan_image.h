@@ -7,6 +7,9 @@ typedef struct {
     VkFormat format;
     VkImageUsageFlags usage;
     VkImageCreateFlags flags;
+    VkSharingMode sharingMode;
+    uint32_t queueFamilyIndexCount;
+    const uint32_t *pQueueFamilyIndices;
 
     VkSamplerAddressMode samplerAddressMode;
     VkFilter samplerFilter;

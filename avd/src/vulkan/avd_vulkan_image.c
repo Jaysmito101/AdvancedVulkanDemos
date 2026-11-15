@@ -58,6 +58,7 @@ AVD_VulkanImageCreateInfo avdVulkanImageGetDefaultCreateInfo(uint32_t width, uin
     info.usage                     = usage;
 
     info.flags       = 0;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.depth       = 1;
     info.arrayLayers = 1;
     info.mipLevels   = 1;
@@ -109,7 +110,18 @@ bool avdVulkanImageCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, AVD_Vulkan
     imageInfo.samples           = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling            = VK_IMAGE_TILING_OPTIMAL;
     imageInfo.usage             = createInfo.usage;
-    imageInfo.sharingMode       = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.sharingMode       = createInfo.sharingMode;
+    if (createInfo.sharingMode == VK_SHARING_MODE_CONCURRENT) {
+        AVD_CHECK_MSG(
+            createInfo.queueFamilyIndexCount > 1 && createInfo.pQueueFamilyIndices != NULL,
+            "Concurrent image sharing requires at least two queue families\n");
+        imageInfo.queueFamilyIndexCount = createInfo.queueFamilyIndexCount;
+        imageInfo.pQueueFamilyIndices   = createInfo.pQueueFamilyIndices;
+    } else {
+        AVD_CHECK_MSG(
+            createInfo.queueFamilyIndexCount == 0,
+            "Exclusive image sharing must not specify queue families\n");
+    }
     imageInfo.initialLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
     imageInfo.flags             = createInfo.flags;
 
@@ -168,6 +180,9 @@ bool avdVulkanImageCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, AVD_Vulkan
 
     // store dimensions for upload
     image->info = createInfo;
+    // Queue-family indices are only needed during vkCreateImage.
+    image->info.queueFamilyIndexCount = 0;
+    image->info.pQueueFamilyIndices   = NULL;
 
     AVD_CHECK(avdVulkanFramebufferCreateSampler(
         vulkan,
