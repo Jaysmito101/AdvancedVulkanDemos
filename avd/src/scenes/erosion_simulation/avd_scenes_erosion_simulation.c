@@ -15,6 +15,18 @@ bool avdSceneErosionSimulationCheckIntegrity(struct AVD_AppState *appState, cons
     AVD_ASSERT(appState != NULL);
     AVD_ASSERT(statusMessage != NULL);
     *statusMessage = NULL;
+
+    if (!appState->vulkan.supportedFeatures.shaderStorageImageExtendedFormats) {
+        *statusMessage = "The selected GPU does not support 16-bit storage images required by this terrain.";
+        return false;
+    }
+
+    VkFormatFeatureFlags requiredFormatFeatures = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if (!avdVulkanImageSupportsFormatFeatures(&appState->vulkan, VK_FORMAT_R16_UNORM, requiredFormatFeatures)) {
+        *statusMessage = "The selected GPU cannot store and sample the R16_UNORM terrain heightmap.";
+        return false;
+    }
+
     return true;
 }
 
