@@ -122,8 +122,8 @@ bool avdVulkanImageCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, AVD_Vulkan
             createInfo.queueFamilyIndexCount == 0,
             "Exclusive image sharing must not specify queue families\n");
     }
-    imageInfo.initialLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-    imageInfo.flags             = createInfo.flags;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.flags         = createInfo.flags;
 
     bool isVideoDecodeImage = createInfo.usage & VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR ||
                               createInfo.usage & VK_IMAGE_USAGE_VIDEO_DECODE_SRC_BIT_KHR ||
@@ -307,7 +307,7 @@ bool avdVulkanImageSubresourceCreate(
         image->info.label[0] != '\0' ? image->info.label : "Unnamed",
         label ? label : "Unnamed");
 
-    outSubresource->descriptorImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    outSubresource->descriptorImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     outSubresource->descriptorImageInfo.imageView   = outSubresource->imageView;
     outSubresource->descriptorImageInfo.sampler     = image->sampler;
 
