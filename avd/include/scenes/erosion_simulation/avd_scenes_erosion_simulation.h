@@ -1,13 +1,40 @@
 #ifndef AVD_SCENES_EROSION_SIMULATION_H
 #define AVD_SCENES_EROSION_SIMULATION_H
 
+#include "common/avd_fps_camera.h"
 #include "scenes/avd_scenes_base.h"
+#include "vulkan/avd_vulkan_image.h"
+
+typedef enum {
+    AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION,
+    AVD_EROSION_TERRAIN_STATE_GENERATING,
+    AVD_EROSION_TERRAIN_STATE_READY,
+} AVD_ErosionTerrainState;
+
+typedef struct {
+    uint32_t resolutionIndex;
+    uint32_t seed;
+    AVD_ErosionTerrainState state;
+    bool requested;
+} AVD_ErosionTerrainGeneration;
 
 typedef struct AVD_SceneErosionSimulation {
     AVD_SceneType type;
 
     AVD_RenderableText title;
     AVD_RenderableText status;
+    AVD_FpsCamera camera;
+
+    AVD_VulkanImage terrainHeightmap;
+    VkCommandBuffer terrainComputeCommandBuffer;
+    VkFence terrainComputeFence;
+
+    VkPipelineLayout computePipelineLayout;
+    VkPipeline computePipeline;
+    VkPipelineLayout graphicsPipelineLayout;
+    VkPipeline graphicsPipeline;
+
+    AVD_ErosionTerrainGeneration terrainGeneration;
 } AVD_SceneErosionSimulation;
 
 bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scene *scene);

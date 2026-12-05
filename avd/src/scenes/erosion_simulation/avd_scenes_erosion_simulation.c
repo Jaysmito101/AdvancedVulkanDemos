@@ -1,13 +1,279 @@
 #include "scenes/erosion_simulation/avd_scenes_erosion_simulation.h"
 
 #include "avd_application.h"
+#include "geom/avd_3d_matrices.h"
+#include "math/avd_math_base.h"
 #include "scenes/avd_scenes.h"
+#include "vulkan/avd_vulkan_pipeline_utils.h"
+
+#define AVD_EROSION_TERRAIN_GRID_RESOLUTION           256u
+#define AVD_EROSION_TERRAIN_MIN_RESOLUTION            512u
+#define AVD_EROSION_TERRAIN_MAX_RESOLUTION_INDEX      4u
+#define AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX 17u
+
+typedef struct {
+    uint32_t seed;
+    uint32_t heightmapDescriptorIndex;
+} AVD_ErosionTerrainGenerationPushConstants;
+
+typedef struct {
+    AVD_Matrix4x4 viewProjectionMatrix;
+    uint32_t gridResolution;
+    uint32_t textureResolution;
+    float terrainSize;
+    float heightScale;
+    uint32_t heightmapDescriptorIndex;
+} AVD_ErosionTerrainDrawPushConstants;
 
 static AVD_SceneErosionSimulation *PRIV_avdSceneErosionSimulationGetTypePtr(AVD_Scene *scene)
 {
     AVD_ASSERT(scene != NULL);
     AVD_ASSERT(scene->type == AVD_SCENE_TYPE_EROSION_SIMULATION);
     return &scene->erosionSimulation;
+}
+
+static bool PRIV_avdSceneErosionSimulationCreateFence(
+    AVD_AppState *appState,
+    AVD_SceneErosionSimulation *erosionSimulation)
+{
+    AVD_ASSERT(appState != NULL);
+    AVD_ASSERT(erosionSimulation != NULL);
+
+    erosionSimulation->terrainComputeFence = VK_NULL_HANDLE;
+    VkFenceCreateInfo fenceCreateInfo      = {
+             .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+             .flags = VK_FENCE_CREATE_SIGNALED_BIT,
+    };
+    AVD_CHECK_VK_RESULT(
+        vkCreateFence(
+            appState->vulkan.device,
+            &fenceCreateInfo,
+            NULL,
+            &erosionSimulation->terrainComputeFence),
+        "Failed to create the terrain compute fence\n");
+    AVD_DEBUG_VK_SET_OBJECT_NAME(
+        VK_OBJECT_TYPE_FENCE,
+        erosionSimulation->terrainComputeFence,
+        "[Fence][Scene]:ErosionSimulation/TerrainGeneration");
+
+    return true;
+}
+
+static bool PRIV_avdSceneErosionSimulationCreateTerrainImage(
+    AVD_AppState *appState,
+    AVD_SceneErosionSimulation *erosionSimulation,
+    uint32_t resolution)
+{
+    AVD_ASSERT(appState != NULL);
+    AVD_ASSERT(erosionSimulation != NULL);
+    AVD_ASSERT(resolution > 0);
+    AVD_ASSERT(AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX < AVD_VULKAN_DESCRIPTOR_COUNT_PER_TYPE);
+
+    AVD_VulkanImage newTerrainHeightmap       = {0};
+    AVD_VulkanImageCreateInfo imageCreateInfo = avdVulkanImageGetDefaultCreateInfo(
+        resolution,
+        resolution,
+        VK_FORMAT_R16_UNORM,
+        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        "Scene/ErosionSimulation/TerrainHeightmap");
+    uint32_t queueFamilyIndices[2] = {
+        (uint32_t)appState->vulkan.graphicsQueueFamilyIndex,
+        (uint32_t)appState->vulkan.computeQueueFamilyIndex,
+    };
+    if (queueFamilyIndices[0] != queueFamilyIndices[1]) {
+        imageCreateInfo.sharingMode           = VK_SHARING_MODE_CONCURRENT;
+        imageCreateInfo.queueFamilyIndexCount = (uint32_t)AVD_ARRAY_COUNT(queueFamilyIndices);
+        imageCreateInfo.pQueueFamilyIndices   = queueFamilyIndices;
+    }
+    imageCreateInfo.samplerAddressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    imageCreateInfo.samplerFilter      = VK_FILTER_NEAREST;
+
+    AVD_CHECK(avdVulkanImageCreate(&appState->vulkan, &newTerrainHeightmap, imageCreateInfo));
+
+    avdVulkanWaitIdle(&appState->vulkan);
+    avdVulkanImageDestroy(&appState->vulkan, &erosionSimulation->terrainHeightmap);
+    erosionSimulation->terrainHeightmap            = newTerrainHeightmap;
+    erosionSimulation->terrainGeneration.state     = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
+    erosionSimulation->terrainGeneration.requested = true;
+
+    VkDescriptorImageInfo storageImageInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &erosionSimulation->terrainHeightmap.defaultSubresource,
+        VK_IMAGE_LAYOUT_GENERAL);
+    VkDescriptorImageInfo sampledImageInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &erosionSimulation->terrainHeightmap.defaultSubresource,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VkWriteDescriptorSet descriptorWrites[2] = {0};
+    AVD_CHECK(avdWriteStorageImageDescriptorSet(
+        &descriptorWrites[0],
+        appState->vulkan.bindlessDescriptorSet,
+        (uint32_t)AVD_VULKAN_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        &storageImageInfo));
+    descriptorWrites[0].dstArrayElement = AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX;
+    AVD_CHECK(avdWriteImageDescriptorSet(
+        &descriptorWrites[1],
+        appState->vulkan.bindlessDescriptorSet,
+        (uint32_t)AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        &sampledImageInfo));
+    descriptorWrites[1].dstArrayElement = AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX;
+    vkUpdateDescriptorSets(appState->vulkan.device, AVD_ARRAY_COUNT(descriptorWrites), descriptorWrites, 0, NULL);
+
+    return true;
+}
+
+static bool PRIV_avdSceneErosionSimulationGenerateTerrain(
+    AVD_AppState *appState,
+    AVD_SceneErosionSimulation *erosionSimulation)
+{
+    AVD_ASSERT(appState != NULL);
+    AVD_ASSERT(erosionSimulation != NULL);
+    AVD_ASSERT(erosionSimulation->terrainHeightmap.initialized);
+    AVD_ASSERT(erosionSimulation->terrainComputeFence != VK_NULL_HANDLE);
+
+    AVD_Vulkan *vulkan = &appState->vulkan;
+    if (erosionSimulation->terrainGeneration.state != AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION) {
+        avdVulkanWaitIdle(vulkan);
+    }
+    erosionSimulation->terrainGeneration.state = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
+
+    if (erosionSimulation->terrainComputeCommandBuffer == VK_NULL_HANDLE) {
+        VkCommandBufferAllocateInfo allocateInfo = {
+            .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool        = vulkan->computeCommandPool,
+            .level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+            .commandBufferCount = 1,
+        };
+        AVD_CHECK_VK_RESULT(
+            vkAllocateCommandBuffers(vulkan->device, &allocateInfo, &erosionSimulation->terrainComputeCommandBuffer),
+            "Failed to allocate the terrain compute command buffer\n");
+        AVD_DEBUG_VK_SET_OBJECT_NAME(
+            VK_OBJECT_TYPE_COMMAND_BUFFER,
+            erosionSimulation->terrainComputeCommandBuffer,
+            "[CommandBuffer][Scene]:ErosionSimulation/TerrainGeneration");
+    } else {
+        AVD_CHECK_VK_RESULT(
+            vkResetCommandBuffer(erosionSimulation->terrainComputeCommandBuffer, 0),
+            "Failed to reset the terrain compute command buffer\n");
+    }
+
+    VkCommandBuffer commandBuffer      = erosionSimulation->terrainComputeCommandBuffer;
+    VkCommandBufferBeginInfo beginInfo = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+    AVD_CHECK_VK_RESULT(vkBeginCommandBuffer(commandBuffer, &beginInfo), "Failed to begin terrain compute command buffer\n");
+
+    // The whole heightmap is overwritten, so discard its previous contents on every generation.
+    AVD_CHECK(avdVulkanImageTransitionLayout(
+        &erosionSimulation->terrainHeightmap,
+        commandBuffer,
+        VK_IMAGE_LAYOUT_UNDEFINED,
+        VK_IMAGE_LAYOUT_GENERAL,
+        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        NULL));
+
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, erosionSimulation->computePipeline);
+    vkCmdBindDescriptorSets(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_COMPUTE,
+        erosionSimulation->computePipelineLayout,
+        0,
+        1,
+        &appState->vulkan.bindlessDescriptorSet,
+        0,
+        NULL);
+
+    AVD_ErosionTerrainGenerationPushConstants pushConstants = {
+        .seed                     = erosionSimulation->terrainGeneration.seed,
+        .heightmapDescriptorIndex = AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX,
+    };
+    vkCmdPushConstants(
+        commandBuffer,
+        erosionSimulation->computePipelineLayout,
+        VK_SHADER_STAGE_COMPUTE_BIT,
+        0,
+        sizeof(pushConstants),
+        &pushConstants);
+
+    uint32_t workgroupCount = (erosionSimulation->terrainHeightmap.info.width + 15u) / 16u;
+    vkCmdDispatch(commandBuffer, workgroupCount, workgroupCount, 1);
+
+    // Transition on the compute queue; the completion fence gates later graphics submissions.
+    AVD_CHECK(avdVulkanImageTransitionLayout(
+        &erosionSimulation->terrainHeightmap,
+        commandBuffer,
+        VK_IMAGE_LAYOUT_GENERAL,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        NULL));
+
+    AVD_CHECK_VK_RESULT(vkEndCommandBuffer(commandBuffer), "Failed to end terrain compute command buffer\n");
+
+    VkSubmitInfo submitInfo = {
+        .sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1,
+        .pCommandBuffers    = &commandBuffer,
+    };
+    AVD_CHECK_VK_RESULT(
+        vkResetFences(vulkan->device, 1, &erosionSimulation->terrainComputeFence),
+        "Failed to reset the terrain compute fence\n");
+    AVD_DEBUG_VK_QUEUE_BEGIN_LABEL(vulkan->computeQueue, NULL, "[Queue][Scene]:ErosionSimulation/TerrainGeneration");
+    VkResult submitResult = vkQueueSubmit(vulkan->computeQueue, 1, &submitInfo, erosionSimulation->terrainComputeFence);
+    AVD_DEBUG_VK_QUEUE_END_LABEL(vulkan->computeQueue);
+    AVD_CHECK_VK_RESULT(submitResult, "Failed to submit terrain generation to the compute queue\n");
+
+    erosionSimulation->terrainGeneration.state     = AVD_EROSION_TERRAIN_STATE_GENERATING;
+    erosionSimulation->terrainGeneration.requested = false;
+    return true;
+}
+
+static void PRIV_avdSceneErosionSimulationFormatStatusText(
+    const AVD_SceneErosionSimulation *erosionSimulation,
+    char *statusText,
+    size_t statusTextSize)
+{
+    AVD_ASSERT(erosionSimulation != NULL);
+    AVD_ASSERT(statusText != NULL);
+    AVD_ASSERT(statusTextSize > 0);
+
+    uint32_t resolution          = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
+    const char *generationStatus = erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_GENERATING
+                                       ? "generating"
+                                   : erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_READY ? "ready"
+                                                                                                                   : "preparing";
+    snprintf(
+        statusText,
+        statusTextSize,
+        "R16_UNORM terrain: %u x %u  |  seed %u\n"
+        "W/A/S/D move  Q/E up/down  Arrows or left-drag look\n"
+        "Wheel zoom  [ / ] resolution  R regenerate  Esc menu\n"
+        "Terrain: %s",
+        resolution,
+        resolution,
+        erosionSimulation->terrainGeneration.seed,
+        generationStatus);
+}
+
+static bool PRIV_avdSceneErosionSimulationUpdateStatusText(
+    AVD_AppState *appState,
+    AVD_SceneErosionSimulation *erosionSimulation)
+{
+    AVD_ASSERT(appState != NULL);
+    AVD_ASSERT(erosionSimulation != NULL);
+
+    char statusText[256] = {0};
+    PRIV_avdSceneErosionSimulationFormatStatusText(
+        erosionSimulation,
+        statusText,
+        sizeof(statusText));
+
+    AVD_CHECK(avdRenderableTextUpdate(
+        &erosionSimulation->status,
+        &appState->fontRenderer,
+        &appState->vulkan,
+        statusText));
+    return true;
 }
 
 bool avdSceneErosionSimulationCheckIntegrity(struct AVD_AppState *appState, const char **statusMessage)
@@ -54,7 +320,26 @@ bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scen
     AVD_ASSERT(appState != NULL);
     AVD_ASSERT(scene != NULL);
 
-    AVD_SceneErosionSimulation *erosionSimulation = PRIV_avdSceneErosionSimulationGetTypePtr(scene);
+    AVD_SceneErosionSimulation *erosionSimulation        = PRIV_avdSceneErosionSimulationGetTypePtr(scene);
+    erosionSimulation->terrainGeneration.resolutionIndex = 1;
+    erosionSimulation->terrainGeneration.seed            = 1;
+    erosionSimulation->terrainGeneration.state           = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
+    erosionSimulation->terrainGeneration.requested       = true;
+
+    avdFpsCameraInit(&erosionSimulation->camera);
+    avdFpsCameraSetPosition(&erosionSimulation->camera, avdVec3(8.8f, 7.0f, 9.6f));
+    avdFpsCameraLookAt(
+        &erosionSimulation->camera,
+        avdVec3(0.0f, 0.35f, 0.0f),
+        avdVec3(0.0f, 1.0f, 0.0f));
+    erosionSimulation->camera.moveSpeed = 3.0f;
+
+    char initialStatusText[256] = {0};
+    uint32_t initialResolution  = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
+    PRIV_avdSceneErosionSimulationFormatStatusText(
+        erosionSimulation,
+        initialStatusText,
+        sizeof(initialStatusText));
 
     AVD_CHECK(avdRenderableTextCreate(
         &erosionSimulation->title,
@@ -62,16 +347,49 @@ bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scen
         &appState->vulkan,
         "ShantellSansBold",
         "Erosion Simulation",
-        64.0f));
+        42.0f));
     AVD_CHECK(avdRenderableTextCreate(
         &erosionSimulation->status,
         &appState->fontRenderer,
         &appState->vulkan,
         "RobotoCondensedRegular",
-        "Heightmap erosion scene scaffold.\n"
-        "Terrain generation and simulation controls can be added here.\n\n"
-        "Press Esc to return to the scene menu.",
-        24.0f));
+        initialStatusText,
+        19.0f));
+
+    AVD_CHECK(PRIV_avdSceneErosionSimulationCreateTerrainImage(
+        appState,
+        erosionSimulation,
+        initialResolution));
+
+    AVD_CHECK(avdPipelineUtilsCreateComputeLayoutAndPipeline(
+        &erosionSimulation->computePipelineLayout,
+        &erosionSimulation->computePipeline,
+        appState->vulkan.device,
+        (VkDescriptorSetLayout[]){appState->vulkan.bindlessDescriptorSetLayout},
+        1,
+        sizeof(AVD_ErosionTerrainGenerationPushConstants),
+        "ErosionTerrainComp",
+        NULL));
+
+    AVD_VulkanPipelineCreationInfo graphicsPipelineInfo = {0};
+    avdPipelineUtilsPipelineCreationInfoInit(&graphicsPipelineInfo);
+    graphicsPipelineInfo.enableDepthTest = true;
+    graphicsPipelineInfo.enableBlend     = false;
+    AVD_CHECK(avdPipelineUtilsCreateGraphicsLayoutAndPipeline(
+        &erosionSimulation->graphicsPipelineLayout,
+        &erosionSimulation->graphicsPipeline,
+        appState->vulkan.device,
+        (VkDescriptorSetLayout[]){appState->vulkan.bindlessDescriptorSetLayout},
+        1,
+        sizeof(AVD_ErosionTerrainDrawPushConstants),
+        appState->renderer.sceneFramebuffer.renderPass,
+        (uint32_t)appState->renderer.sceneFramebuffer.colorAttachments.count,
+        "ErosionTerrainVert",
+        "ErosionTerrainFrag",
+        NULL,
+        &graphicsPipelineInfo));
+
+    AVD_CHECK(PRIV_avdSceneErosionSimulationCreateFence(appState, erosionSimulation));
 
     return true;
 }
@@ -82,8 +400,28 @@ void avdSceneErosionSimulationDestroy(struct AVD_AppState *appState, union AVD_S
     AVD_ASSERT(scene != NULL);
 
     AVD_SceneErosionSimulation *erosionSimulation = PRIV_avdSceneErosionSimulationGetTypePtr(scene);
+
+    avdVulkanWaitIdle(&appState->vulkan);
+    if (erosionSimulation->terrainComputeCommandBuffer != VK_NULL_HANDLE) {
+        vkFreeCommandBuffers(
+            appState->vulkan.device,
+            appState->vulkan.computeCommandPool,
+            1,
+            &erosionSimulation->terrainComputeCommandBuffer);
+        erosionSimulation->terrainComputeCommandBuffer = VK_NULL_HANDLE;
+    }
+    if (erosionSimulation->terrainComputeFence != VK_NULL_HANDLE) {
+        vkDestroyFence(appState->vulkan.device, erosionSimulation->terrainComputeFence, NULL);
+        erosionSimulation->terrainComputeFence = VK_NULL_HANDLE;
+    }
+    avdVulkanImageDestroy(&appState->vulkan, &erosionSimulation->terrainHeightmap);
     avdRenderableTextDestroy(&erosionSimulation->title, &appState->vulkan);
     avdRenderableTextDestroy(&erosionSimulation->status, &appState->vulkan);
+
+    vkDestroyPipeline(appState->vulkan.device, erosionSimulation->computePipeline, NULL);
+    vkDestroyPipelineLayout(appState->vulkan.device, erosionSimulation->computePipelineLayout, NULL);
+    vkDestroyPipeline(appState->vulkan.device, erosionSimulation->graphicsPipeline, NULL);
+    vkDestroyPipelineLayout(appState->vulkan.device, erosionSimulation->graphicsPipelineLayout, NULL);
 }
 
 bool avdSceneErosionSimulationLoad(struct AVD_AppState *appState, union AVD_Scene *scene, const char **statusMessage, float *progress)
@@ -93,7 +431,7 @@ bool avdSceneErosionSimulationLoad(struct AVD_AppState *appState, union AVD_Scen
     AVD_ASSERT(statusMessage != NULL);
     AVD_ASSERT(progress != NULL);
 
-    *statusMessage = NULL;
+    *statusMessage = "Terrain compute and render pipelines are ready";
     *progress      = 1.0f;
     return true;
 }
@@ -104,11 +442,27 @@ void avdSceneErosionSimulationInputEvent(struct AVD_AppState *appState, union AV
     AVD_ASSERT(scene != NULL);
     AVD_ASSERT(event != NULL);
 
-    if (event->type == AVD_INPUT_EVENT_KEY && event->key.key == GLFW_KEY_ESCAPE && event->key.action == GLFW_PRESS) {
-        avdSceneManagerSwitchToScene(
-            &appState->sceneManager,
-            AVD_SCENE_TYPE_MAIN_MENU,
-            appState);
+    AVD_SceneErosionSimulation *erosionSimulation = PRIV_avdSceneErosionSimulationGetTypePtr(scene);
+    if (event->type == AVD_INPUT_EVENT_KEY && event->key.action == GLFW_PRESS) {
+        if (event->key.key == GLFW_KEY_ESCAPE) {
+            avdSceneManagerSwitchToScene(
+                &appState->sceneManager,
+                AVD_SCENE_TYPE_MAIN_MENU,
+                appState);
+            return;
+        }
+        if (event->key.key == GLFW_KEY_LEFT_BRACKET && erosionSimulation->terrainGeneration.resolutionIndex > 0) {
+            erosionSimulation->terrainGeneration.resolutionIndex--;
+        } else if (event->key.key == GLFW_KEY_RIGHT_BRACKET &&
+                   erosionSimulation->terrainGeneration.resolutionIndex < AVD_EROSION_TERRAIN_MAX_RESOLUTION_INDEX) {
+            erosionSimulation->terrainGeneration.resolutionIndex++;
+        } else if (event->key.key == GLFW_KEY_R) {
+            erosionSimulation->terrainGeneration.seed++;
+            erosionSimulation->terrainGeneration.requested = true;
+        }
+    } else if ((event->type == AVD_INPUT_EVENT_MOUSE_MOVE && appState->input.mouseButtonState[GLFW_MOUSE_BUTTON_LEFT]) ||
+               event->type == AVD_INPUT_EVENT_MOUSE_SCROLL) {
+        avdFpsCameraOnInputEvent(&erosionSimulation->camera, event, &appState->input);
     }
 }
 
@@ -116,6 +470,38 @@ bool avdSceneErosionSimulationUpdate(struct AVD_AppState *appState, union AVD_Sc
 {
     AVD_ASSERT(appState != NULL);
     AVD_ASSERT(scene != NULL);
+
+    AVD_SceneErosionSimulation *erosionSimulation = PRIV_avdSceneErosionSimulationGetTypePtr(scene);
+    if (erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_GENERATING) {
+        VkResult fenceStatus = vkGetFenceStatus(
+            appState->vulkan.device,
+            erosionSimulation->terrainComputeFence);
+        if (fenceStatus == VK_SUCCESS) {
+            erosionSimulation->terrainGeneration.state = AVD_EROSION_TERRAIN_STATE_READY;
+        } else if (fenceStatus != VK_NOT_READY) {
+            AVD_CHECK_VK_RESULT(fenceStatus, "Failed to query terrain compute completion\n");
+        }
+    }
+
+    uint32_t requestedResolution = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
+    if (erosionSimulation->terrainHeightmap.info.width != requestedResolution) {
+        AVD_CHECK(PRIV_avdSceneErosionSimulationCreateTerrainImage(
+            appState,
+            erosionSimulation,
+            requestedResolution));
+    }
+
+    if (erosionSimulation->terrainGeneration.requested) {
+        AVD_CHECK(PRIV_avdSceneErosionSimulationGenerateTerrain(appState, erosionSimulation));
+    }
+
+    AVD_CHECK(PRIV_avdSceneErosionSimulationUpdateStatusText(appState, erosionSimulation));
+
+    avdFpsCameraUpdate(
+        &erosionSimulation->camera,
+        &appState->input,
+        (AVD_Float)appState->framerate.deltaTime);
+
     return true;
 }
 
@@ -127,28 +513,70 @@ bool avdSceneErosionSimulationRender(struct AVD_AppState *appState, union AVD_Sc
     AVD_SceneErosionSimulation *erosionSimulation = PRIV_avdSceneErosionSimulationGetTypePtr(scene);
     AVD_VulkanRenderer *renderer                  = &appState->renderer;
     VkCommandBuffer commandBuffer                 = avdVulkanRendererGetCurrentCmdBuffer(renderer);
-    const float frameWidth                        = (float)renderer->sceneFramebuffer.width;
-    const float frameHeight                       = (float)renderer->sceneFramebuffer.height;
 
     AVD_CHECK(avdBeginSceneRenderPass(commandBuffer, renderer));
 
-    float titleWidth, titleHeight;
-    float statusWidth, statusHeight;
+    float frameWidth               = (float)renderer->sceneFramebuffer.width;
+    float frameHeight              = (float)renderer->sceneFramebuffer.height;
+    AVD_Matrix4x4 projectionMatrix = avdMatPerspective(
+        avdDeg2Rad(55.0f),
+        frameWidth / frameHeight,
+        0.1f,
+        100.0f);
+    projectionMatrix.m[5] = -projectionMatrix.m[5];
+    if (erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_READY) {
+        AVD_ErosionTerrainDrawPushConstants pushConstants = {
+            .viewProjectionMatrix     = avdMat4x4Multiply(projectionMatrix, erosionSimulation->camera.matrix),
+            .gridResolution           = AVD_EROSION_TERRAIN_GRID_RESOLUTION,
+            .textureResolution        = erosionSimulation->terrainHeightmap.info.width,
+            .terrainSize              = 9.5f,
+            .heightScale              = 1.25f,
+            .heightmapDescriptorIndex = AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX,
+        };
+
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, erosionSimulation->graphicsPipeline);
+        vkCmdBindDescriptorSets(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            erosionSimulation->graphicsPipelineLayout,
+            0,
+            1,
+            &appState->vulkan.bindlessDescriptorSet,
+            0,
+            NULL);
+        vkCmdPushConstants(
+            commandBuffer,
+            erosionSimulation->graphicsPipelineLayout,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            0,
+            sizeof(pushConstants),
+            &pushConstants);
+        vkCmdDraw(
+            commandBuffer,
+            AVD_EROSION_TERRAIN_GRID_RESOLUTION * AVD_EROSION_TERRAIN_GRID_RESOLUTION * 6u,
+            1,
+            0,
+            0);
+    }
+
+    float titleWidth   = 0.0f;
+    float titleHeight  = 0.0f;
+    float statusWidth  = 0.0f;
+    float statusHeight = 0.0f;
     avdRenderableTextGetSize(&erosionSimulation->title, &titleWidth, &titleHeight);
     avdRenderableTextGetSize(&erosionSimulation->status, &statusWidth, &statusHeight);
-
-    const float contentHeight = titleHeight + statusHeight + 48.0f;
-    const float titleY        = (frameHeight - contentHeight) * 0.5f;
-    const float statusY       = titleY + titleHeight + 48.0f;
+    (void)titleWidth;
+    (void)statusWidth;
 
     avdRenderText(
         &appState->vulkan,
         &appState->fontRenderer,
         &erosionSimulation->title,
         commandBuffer,
-        (frameWidth - titleWidth) * 0.5f,
-        titleY,
-        1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+        30.0f,
+        frameHeight - titleHeight - 24.0f,
+        1.0f,
+        0.98f, 0.98f, 0.94f, 1.0f,
         renderer->sceneFramebuffer.width,
         renderer->sceneFramebuffer.height);
     avdRenderText(
@@ -156,9 +584,10 @@ bool avdSceneErosionSimulationRender(struct AVD_AppState *appState, union AVD_Sc
         &appState->fontRenderer,
         &erosionSimulation->status,
         commandBuffer,
-        (frameWidth - statusWidth) * 0.5f,
-        statusY,
-        1.0f, 0.85f, 0.65f, 1.0f, 1.0f,
+        30.0f,
+        statusHeight + 20.0f,
+        1.0f,
+        0.92f, 0.91f, 0.82f, 0.95f,
         renderer->sceneFramebuffer.width,
         renderer->sceneFramebuffer.height);
 
