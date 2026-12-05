@@ -30,6 +30,9 @@ bool PRIV_avdEyeballSetupDescriptors(AVD_Eyeball *eyeball, AVD_Vulkan *vulkan)
         vulkan->descriptorPool,
         eyeball->descriptorSetLayout,
         &eyeball->descriptorSet));
+    VkDescriptorImageInfo veinsTextureInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &eyeball->veinsTexture.defaultSubresource,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VkWriteDescriptorSet descriptorSetWrite[4] = {0};
     AVD_CHECK(avdWriteUniformBufferDescriptorSet(&descriptorSetWrite[0],
                                                  eyeball->descriptorSet,
@@ -38,7 +41,7 @@ bool PRIV_avdEyeballSetupDescriptors(AVD_Eyeball *eyeball, AVD_Vulkan *vulkan)
     AVD_CHECK(avdWriteImageDescriptorSet(&descriptorSetWrite[1],
                                          eyeball->descriptorSet,
                                          1,
-                                         &eyeball->veinsTexture.defaultSubresource.descriptorImageInfo));
+                                         &veinsTextureInfo));
     AVD_CHECK(avdWriteBufferDescriptorSet(&descriptorSetWrite[2],
                                           eyeball->descriptorSet,
                                           2,

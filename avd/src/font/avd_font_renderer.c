@@ -44,8 +44,11 @@ static bool PRIV_avdCreateDescriptorSet(VkDevice device, VkDescriptorSetLayout d
     AVD_CHECK_VK_RESULT(result, "Failed to allocate font descriptor set\n");
 
     // --- Update Descriptor Set ---
+    VkDescriptorImageInfo fontImageInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &fontImage->defaultSubresource,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VkWriteDescriptorSet descriptorWrite = {0};
-    AVD_CHECK(avdWriteImageDescriptorSet(&descriptorWrite, *descriptorSet, 0, &fontImage->defaultSubresource.descriptorImageInfo));
+    AVD_CHECK(avdWriteImageDescriptorSet(&descriptorWrite, *descriptorSet, 0, &fontImageInfo));
     vkUpdateDescriptorSets(device, 1, &descriptorWrite, 0, NULL);
 
     return true;

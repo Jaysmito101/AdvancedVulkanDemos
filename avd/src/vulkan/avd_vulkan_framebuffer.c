@@ -40,8 +40,14 @@ static bool PRIV_avdVulkanFramebufferAttachmentDescriptorsCreate(AVD_Vulkan *vul
         attachment->descriptorSet,
         "[DescriptorSet][Core]:Vulkan/Framebuffer/Attachment/DescriptorSet");
 
+    VkImageLayout imageLayout = avdVulkanFormatIsDepthStencil(attachment->image.info.format)
+                                    ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                    : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo imageInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &attachment->image.defaultSubresource,
+        imageLayout);
     VkWriteDescriptorSet writeDescriptorSet = {0};
-    AVD_CHECK(avdWriteImageDescriptorSet(&writeDescriptorSet, attachment->descriptorSet, 0, &attachment->image.defaultSubresource.descriptorImageInfo));
+    AVD_CHECK(avdWriteImageDescriptorSet(&writeDescriptorSet, attachment->descriptorSet, 0, &imageInfo));
     vkUpdateDescriptorSets(vulkan->device, 1, &writeDescriptorSet, 0, NULL);
 
     return true;

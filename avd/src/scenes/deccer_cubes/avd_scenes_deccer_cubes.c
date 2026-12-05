@@ -254,28 +254,34 @@ bool avdSceneDeccerCubesLoad(struct AVD_AppState *appState, union AVD_Scene *sce
         case 4:
             *statusMessage                                                                 = "Loaded images...";
             VkWriteDescriptorSet descriptorSetWrites[AVD_ARRAY_COUNT(deccerCubes->images)] = {0};
+            VkDescriptorImageInfo descriptorImageInfos[AVD_ARRAY_COUNT(deccerCubes->images)] = {0};
             AVD_Model *model                                                               = (AVD_Model *)avdListGet(&deccerCubes->scene.modelsList, 0);
             for (AVD_UInt32 i = 0; i < model->meshes.count && deccerCubes->imagesCount < AVD_ARRAY_COUNT(deccerCubes->images); i++) {
                 AVD_Mesh *mesh = (AVD_Mesh *)avdListGet(&model->meshes, i);
                 if (!mesh->material.albedoTexture.hasTexture)
                     continue;
-                deccerCubes->imagesHashes[deccerCubes->imagesCount] = mesh->material.albedoTexture.id;
+                AVD_UInt32 imageIndex = deccerCubes->imagesCount;
+                deccerCubes->imagesHashes[imageIndex] = mesh->material.albedoTexture.id;
                 AVD_LOG_INFO("Loading image: %s (hash: %u)", mesh->material.albedoTexture.path, mesh->material.albedoTexture.id);
                 AVD_CHECK(avdVulkanImageLoadFromFile(
                     &appState->vulkan,
                     mesh->material.albedoTexture.path,
-                    &deccerCubes->images[deccerCubes->imagesCount], NULL));
+                    &deccerCubes->images[imageIndex], NULL));
 
-                VkWriteDescriptorSet *write = &descriptorSetWrites[deccerCubes->imagesCount];
+                descriptorImageInfos[imageIndex] = avdVulkanImageSubresourceGetDescriptorInfo(
+                    &deccerCubes->images[imageIndex].defaultSubresource,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+                VkWriteDescriptorSet *write = &descriptorSetWrites[imageIndex];
                 write->sType                = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 write->dstSet               = appState->vulkan.bindlessDescriptorSet;
                 write->descriptorCount      = 1;
                 write->dstBinding           = (uint32_t)AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                 write->descriptorType       = avdVulkanToVkDescriptorType(AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-                write->dstArrayElement      = deccerCubes->imagesCount + 1;
-                write->pImageInfo           = &deccerCubes->images[deccerCubes->imagesCount].defaultSubresource.descriptorImageInfo;
+                write->dstArrayElement      = imageIndex + 1;
+                write->pImageInfo           = &descriptorImageInfos[imageIndex];
 
-                deccerCubes->imagesCount += 1;
+                deccerCubes->imagesCount = imageIndex + 1;
             }
             vkUpdateDescriptorSets(appState->vulkan.device, deccerCubes->imagesCount, descriptorSetWrites, 0, NULL);
             AVD_LOG_INFO("Loaded all %d textures", deccerCubes->imagesCount);

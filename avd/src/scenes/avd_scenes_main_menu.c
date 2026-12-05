@@ -51,8 +51,11 @@ static bool PRIV_avdSetupMainMenuCard(const char *imageAsset, const char *title,
     snprintf(debugName, sizeof(debugName), "[DescriptorSet][Scene]:MainMenu/Card/%s", title);
     AVD_DEBUG_VK_SET_OBJECT_NAME(VK_OBJECT_TYPE_DESCRIPTOR_SET, card->descriptorSet, debugName);
 
+    VkDescriptorImageInfo thumbnailImageInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &card->thumbnailImage.defaultSubresource,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VkWriteDescriptorSet writeDescriptorSet = {0};
-    AVD_CHECK(avdWriteImageDescriptorSet(&writeDescriptorSet, card->descriptorSet, 0, &card->thumbnailImage.defaultSubresource.descriptorImageInfo));
+    AVD_CHECK(avdWriteImageDescriptorSet(&writeDescriptorSet, card->descriptorSet, 0, &thumbnailImageInfo));
     vkUpdateDescriptorSets(vulkan->device, 1, &writeDescriptorSet, 0, NULL);
 
     return true;
