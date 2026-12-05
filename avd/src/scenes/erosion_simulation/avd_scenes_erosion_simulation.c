@@ -59,6 +59,34 @@ static bool PRIV_avdSceneErosionSimulationCreateFence(
     return true;
 }
 
+static bool PRIV_avdSceneErosionSimulationCreateTerrainComputeCommandBuffer(
+    AVD_AppState *appState,
+    AVD_SceneErosionSimulation *erosionSimulation)
+{
+    AVD_ASSERT(appState != NULL);
+    AVD_ASSERT(erosionSimulation != NULL);
+
+    erosionSimulation->terrainComputeCommandBuffer = VK_NULL_HANDLE;
+    VkCommandBufferAllocateInfo allocateInfo       = {
+              .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+              .commandPool        = appState->vulkan.computeCommandPool,
+              .level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+              .commandBufferCount = 1,
+    };
+    AVD_CHECK_VK_RESULT(
+        vkAllocateCommandBuffers(
+            appState->vulkan.device,
+            &allocateInfo,
+            &erosionSimulation->terrainComputeCommandBuffer),
+        "Failed to allocate the terrain compute command buffer\n");
+    AVD_DEBUG_VK_SET_OBJECT_NAME(
+        VK_OBJECT_TYPE_COMMAND_BUFFER,
+        erosionSimulation->terrainComputeCommandBuffer,
+        "[CommandBuffer][Scene]:ErosionSimulation/TerrainGeneration");
+
+    return true;
+}
+
 static bool PRIV_avdSceneErosionSimulationCreateTerrainImage(
     AVD_AppState *appState,
     AVD_SceneErosionSimulation *erosionSimulation,
@@ -128,6 +156,7 @@ static bool PRIV_avdSceneErosionSimulationGenerateTerrain(
     AVD_ASSERT(erosionSimulation != NULL);
     AVD_ASSERT(erosionSimulation->terrainHeightmap.initialized);
     AVD_ASSERT(erosionSimulation->terrainComputeFence != VK_NULL_HANDLE);
+    AVD_ASSERT(erosionSimulation->terrainComputeCommandBuffer != VK_NULL_HANDLE);
 
     AVD_Vulkan *vulkan = &appState->vulkan;
     if (erosionSimulation->terrainGeneration.state != AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION) {
@@ -135,25 +164,9 @@ static bool PRIV_avdSceneErosionSimulationGenerateTerrain(
     }
     erosionSimulation->terrainGeneration.state = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
 
-    if (erosionSimulation->terrainComputeCommandBuffer == VK_NULL_HANDLE) {
-        VkCommandBufferAllocateInfo allocateInfo = {
-            .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool        = vulkan->computeCommandPool,
-            .level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
-        };
-        AVD_CHECK_VK_RESULT(
-            vkAllocateCommandBuffers(vulkan->device, &allocateInfo, &erosionSimulation->terrainComputeCommandBuffer),
-            "Failed to allocate the terrain compute command buffer\n");
-        AVD_DEBUG_VK_SET_OBJECT_NAME(
-            VK_OBJECT_TYPE_COMMAND_BUFFER,
-            erosionSimulation->terrainComputeCommandBuffer,
-            "[CommandBuffer][Scene]:ErosionSimulation/TerrainGeneration");
-    } else {
-        AVD_CHECK_VK_RESULT(
-            vkResetCommandBuffer(erosionSimulation->terrainComputeCommandBuffer, 0),
-            "Failed to reset the terrain compute command buffer\n");
-    }
+    AVD_CHECK_VK_RESULT(
+        vkResetCommandBuffer(erosionSimulation->terrainComputeCommandBuffer, 0),
+        "Failed to reset the terrain compute command buffer\n");
 
     VkCommandBuffer commandBuffer      = erosionSimulation->terrainComputeCommandBuffer;
     VkCommandBufferBeginInfo beginInfo = {
@@ -389,6 +402,7 @@ bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scen
         NULL,
         &graphicsPipelineInfo));
 
+    AVD_CHECK(PRIV_avdSceneErosionSimulationCreateTerrainComputeCommandBuffer(appState, erosionSimulation));
     AVD_CHECK(PRIV_avdSceneErosionSimulationCreateFence(appState, erosionSimulation));
 
     return true;
@@ -410,10 +424,7 @@ void avdSceneErosionSimulationDestroy(struct AVD_AppState *appState, union AVD_S
             &erosionSimulation->terrainComputeCommandBuffer);
         erosionSimulation->terrainComputeCommandBuffer = VK_NULL_HANDLE;
     }
-    if (erosionSimulation->terrainComputeFence != VK_NULL_HANDLE) {
-        vkDestroyFence(appState->vulkan.device, erosionSimulation->terrainComputeFence, NULL);
-        erosionSimulation->terrainComputeFence = VK_NULL_HANDLE;
-    }
+    vkDestroyFence(appState->vulkan.device, erosionSimulation->terrainComputeFence, NULL);
     avdVulkanImageDestroy(&appState->vulkan, &erosionSimulation->terrainHeightmap);
     avdRenderableTextDestroy(&erosionSimulation->title, &appState->vulkan);
     avdRenderableTextDestroy(&erosionSimulation->status, &appState->vulkan);
