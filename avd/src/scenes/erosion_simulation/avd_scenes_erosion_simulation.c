@@ -157,11 +157,9 @@ static bool PRIV_avdSceneErosionSimulationGenerateTerrain(
     AVD_ASSERT(erosionSimulation->terrainHeightmap.initialized);
     AVD_ASSERT(erosionSimulation->terrainComputeFence != VK_NULL_HANDLE);
     AVD_ASSERT(erosionSimulation->terrainComputeCommandBuffer != VK_NULL_HANDLE);
+    AVD_ASSERT(erosionSimulation->terrainGeneration.state != AVD_EROSION_TERRAIN_STATE_GENERATING);
 
     AVD_Vulkan *vulkan = &appState->vulkan;
-    if (erosionSimulation->terrainGeneration.state != AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION) {
-        avdVulkanWaitIdle(vulkan);
-    }
     erosionSimulation->terrainGeneration.state = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
 
     AVD_CHECK_VK_RESULT(
@@ -494,16 +492,18 @@ bool avdSceneErosionSimulationUpdate(struct AVD_AppState *appState, union AVD_Sc
         }
     }
 
-    uint32_t requestedResolution = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
-    if (erosionSimulation->terrainHeightmap.info.width != requestedResolution) {
-        AVD_CHECK(PRIV_avdSceneErosionSimulationCreateTerrainImage(
-            appState,
-            erosionSimulation,
-            requestedResolution));
-    }
+    if (erosionSimulation->terrainGeneration.state != AVD_EROSION_TERRAIN_STATE_GENERATING) {
+        uint32_t requestedResolution = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
+        if (erosionSimulation->terrainHeightmap.info.width != requestedResolution) {
+            AVD_CHECK(PRIV_avdSceneErosionSimulationCreateTerrainImage(
+                appState,
+                erosionSimulation,
+                requestedResolution));
+        }
 
-    if (erosionSimulation->terrainGeneration.requested) {
-        AVD_CHECK(PRIV_avdSceneErosionSimulationGenerateTerrain(appState, erosionSimulation));
+        if (erosionSimulation->terrainGeneration.requested) {
+            AVD_CHECK(PRIV_avdSceneErosionSimulationGenerateTerrain(appState, erosionSimulation));
+        }
     }
 
     AVD_CHECK(PRIV_avdSceneErosionSimulationUpdateStatusText(appState, erosionSimulation));
