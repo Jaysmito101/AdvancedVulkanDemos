@@ -6,9 +6,8 @@
 #include "scenes/avd_scenes.h"
 #include "vulkan/avd_vulkan_pipeline_utils.h"
 
-#define AVD_EROSION_TERRAIN_GRID_RESOLUTION           256u
 #define AVD_EROSION_TERRAIN_MIN_RESOLUTION            512u
-#define AVD_EROSION_TERRAIN_MAX_RESOLUTION_INDEX      4u
+#define AVD_EROSION_TERRAIN_MAX_RESOLUTION_INDEX      8u
 #define AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX 17u
 
 typedef struct {
@@ -159,7 +158,7 @@ static bool PRIV_avdSceneErosionSimulationGenerateTerrain(
     AVD_ASSERT(erosionSimulation->terrainComputeCommandBuffer != VK_NULL_HANDLE);
     AVD_ASSERT(erosionSimulation->terrainGeneration.state != AVD_EROSION_TERRAIN_STATE_GENERATING);
 
-    AVD_Vulkan *vulkan = &appState->vulkan;
+    AVD_Vulkan *vulkan                         = &appState->vulkan;
     erosionSimulation->terrainGeneration.state = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
 
     AVD_CHECK_VK_RESULT(
@@ -536,10 +535,13 @@ bool avdSceneErosionSimulationRender(struct AVD_AppState *appState, union AVD_Sc
         100.0f);
     projectionMatrix.m[5] = -projectionMatrix.m[5];
     if (erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_READY) {
+        uint32_t textureResolution = erosionSimulation->terrainHeightmap.info.width;
+        uint32_t gridResolution    = textureResolution;
+        uint32_t verticesPerRow    = gridResolution * 6u;
         AVD_ErosionTerrainDrawPushConstants pushConstants = {
             .viewProjectionMatrix     = avdMat4x4Multiply(projectionMatrix, erosionSimulation->camera.matrix),
-            .gridResolution           = AVD_EROSION_TERRAIN_GRID_RESOLUTION,
-            .textureResolution        = erosionSimulation->terrainHeightmap.info.width,
+            .gridResolution           = gridResolution,
+            .textureResolution        = textureResolution,
             .terrainSize              = 9.5f,
             .heightScale              = 1.25f,
             .heightmapDescriptorIndex = AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX,
@@ -564,8 +566,8 @@ bool avdSceneErosionSimulationRender(struct AVD_AppState *appState, union AVD_Sc
             &pushConstants);
         vkCmdDraw(
             commandBuffer,
-            AVD_EROSION_TERRAIN_GRID_RESOLUTION * AVD_EROSION_TERRAIN_GRID_RESOLUTION * 6u,
-            1,
+            verticesPerRow,
+            gridResolution,
             0,
             0);
     }
