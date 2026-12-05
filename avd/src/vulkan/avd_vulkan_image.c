@@ -307,14 +307,26 @@ bool avdVulkanImageSubresourceCreate(
         image->info.label[0] != '\0' ? image->info.label : "Unnamed",
         label ? label : "Unnamed");
 
-    outSubresource->descriptorImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    outSubresource->descriptorImageInfo.imageView   = outSubresource->imageView;
-    outSubresource->descriptorImageInfo.sampler     = image->sampler;
+    outSubresource->sampler = image->sampler;
 
     outSubresource->subresourceRange = subresourceRange;
     outSubresource->initialized      = true;
 
     return true;
+}
+
+VkDescriptorImageInfo avdVulkanImageSubresourceGetDescriptorInfo(
+    const AVD_VulkanImageSubresource *subresource,
+    VkImageLayout imageLayout)
+{
+    AVD_ASSERT(subresource != NULL);
+    AVD_ASSERT(subresource->initialized);
+
+    return (VkDescriptorImageInfo){
+        .sampler     = subresource->sampler,
+        .imageView   = subresource->imageView,
+        .imageLayout = imageLayout,
+    };
 }
 
 void avdVulkanImageSubresourceDestroy(AVD_Vulkan *vulkan, AVD_VulkanImageSubresource *subresource)
@@ -966,7 +978,7 @@ bool avdVulkanImageYCbCrSubresourceCreate(
             &conversionInfo,
             "Image/YCbCr/Conversion",
             &outSubresource->conv.rgb));
-        outSubresource->conv.rgb.descriptorImageInfo.sampler = outSubresource->conv.sampler;
+        outSubresource->conv.rgb.sampler = outSubresource->conv.sampler;
     }
 
     // create raw subresources anyways

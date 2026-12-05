@@ -29,8 +29,8 @@ typedef struct {
     AVD_Bool initialized;
 
     VkImageView imageView;
+    VkSampler sampler;
     VkImageSubresourceRange subresourceRange;
-    VkDescriptorImageInfo descriptorImageInfo;
 } AVD_VulkanImageSubresource;
 
 typedef struct {
@@ -110,6 +110,9 @@ bool avdVulkanImageSubresourceCreate(
     void *viewPNext,
     const char *label,
     AVD_VulkanImageSubresource *outSubresource);
+VkDescriptorImageInfo avdVulkanImageSubresourceGetDescriptorInfo(
+    const AVD_VulkanImageSubresource *subresource,
+    VkImageLayout imageLayout);
 void avdVulkanImageSubresourceDestroy(AVD_Vulkan *vulkan, AVD_VulkanImageSubresource *subresource);
 
 bool avdVulkanImageYCbCrSubresourceCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, VkImageSubresourceRange subresourceRange, bool useConversionIfAvailable, AVD_VulkanImageYCbCrSubresource *outSubresource);
