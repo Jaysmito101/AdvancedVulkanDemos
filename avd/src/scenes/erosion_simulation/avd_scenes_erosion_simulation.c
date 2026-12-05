@@ -535,9 +535,9 @@ bool avdSceneErosionSimulationRender(struct AVD_AppState *appState, union AVD_Sc
         100.0f);
     projectionMatrix.m[5] = -projectionMatrix.m[5];
     if (erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_READY) {
-        uint32_t textureResolution = erosionSimulation->terrainHeightmap.info.width;
-        uint32_t gridResolution    = textureResolution;
-        uint32_t verticesPerRow    = gridResolution * 6u;
+        uint32_t textureResolution                        = erosionSimulation->terrainHeightmap.info.width;
+        uint32_t gridResolution                           = textureResolution;
+        uint32_t verticesPerRow                           = gridResolution * 6u;
         AVD_ErosionTerrainDrawPushConstants pushConstants = {
             .viewProjectionMatrix     = avdMat4x4Multiply(projectionMatrix, erosionSimulation->camera.matrix),
             .gridResolution           = gridResolution,
