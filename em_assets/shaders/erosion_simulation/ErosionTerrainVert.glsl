@@ -46,7 +46,7 @@ void main()
     uint vertexIndex = uint(gl_VertexIndex);
     uint cellIndex = vertexIndex / 6u;
     uint cornerIndex = vertexIndex % 6u;
-    uvec2 cell = uvec2(cellIndex % settings.gridResolution, cellIndex / settings.gridResolution);
+    uvec2 cell = uvec2(cellIndex, uint(gl_InstanceIndex));
     vec2 gridPosition = vec2(cell) + triangleCorners[cornerIndex];
     vec2 uv = gridPosition / float(settings.gridResolution);
 
