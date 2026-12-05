@@ -31,6 +31,19 @@ static AVD_SceneErosionSimulation *PRIV_avdSceneErosionSimulationGetTypePtr(AVD_
     return &scene->erosionSimulation;
 }
 
+static void PRIV_avdSceneErosionSimulationResetCamera(AVD_SceneErosionSimulation *erosionSimulation)
+{
+    AVD_ASSERT(erosionSimulation != NULL);
+
+    avdFpsCameraInit(&erosionSimulation->camera);
+    avdFpsCameraSetPosition(&erosionSimulation->camera, avdVec3(8.8f, 7.0f, 9.6f));
+    avdFpsCameraLookAt(
+        &erosionSimulation->camera,
+        avdVec3(0.0f, 0.35f, 0.0f),
+        avdVec3(0.0f, 1.0f, 0.0f));
+    erosionSimulation->camera.moveSpeed = 3.0f;
+}
+
 static bool PRIV_avdSceneErosionSimulationCreateFence(
     AVD_AppState *appState,
     AVD_SceneErosionSimulation *erosionSimulation)
@@ -258,6 +271,7 @@ static void PRIV_avdSceneErosionSimulationFormatStatusText(
         "R16_UNORM terrain: %u x %u  |  seed %u\n"
         "W/A/S/D move  Q/E up/down  Arrows or left-drag look\n"
         "Wheel zoom  [ / ] resolution  R regenerate  Esc menu\n"
+        "Home reset camera\n"
         "Terrain: %s",
         resolution,
         resolution,
@@ -336,13 +350,7 @@ bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scen
     erosionSimulation->terrainGeneration.state           = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
     erosionSimulation->terrainGeneration.requested       = true;
 
-    avdFpsCameraInit(&erosionSimulation->camera);
-    avdFpsCameraSetPosition(&erosionSimulation->camera, avdVec3(8.8f, 7.0f, 9.6f));
-    avdFpsCameraLookAt(
-        &erosionSimulation->camera,
-        avdVec3(0.0f, 0.35f, 0.0f),
-        avdVec3(0.0f, 1.0f, 0.0f));
-    erosionSimulation->camera.moveSpeed = 3.0f;
+    PRIV_avdSceneErosionSimulationResetCamera(erosionSimulation);
 
     char initialStatusText[256] = {0};
     uint32_t initialResolution  = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
@@ -459,7 +467,9 @@ void avdSceneErosionSimulationInputEvent(struct AVD_AppState *appState, union AV
                 appState);
             return;
         }
-        if (event->key.key == GLFW_KEY_LEFT_BRACKET && erosionSimulation->terrainGeneration.resolutionIndex > 0) {
+        if (event->key.key == GLFW_KEY_HOME) {
+            PRIV_avdSceneErosionSimulationResetCamera(erosionSimulation);
+        } else if (event->key.key == GLFW_KEY_LEFT_BRACKET && erosionSimulation->terrainGeneration.resolutionIndex > 0) {
             erosionSimulation->terrainGeneration.resolutionIndex--;
         } else if (event->key.key == GLFW_KEY_RIGHT_BRACKET &&
                    erosionSimulation->terrainGeneration.resolutionIndex < AVD_EROSION_TERRAIN_MAX_RESOLUTION_INDEX) {
