@@ -41,6 +41,7 @@ bool PRIV_avdEyeballSetupDescriptors(AVD_Eyeball *eyeball, AVD_Vulkan *vulkan)
     AVD_CHECK(avdWriteImageDescriptorSet(&descriptorSetWrite[1],
                                          eyeball->descriptorSet,
                                          1,
+                                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                          &veinsTextureInfo));
     AVD_CHECK(avdWriteBufferDescriptorSet(&descriptorSetWrite[2],
                                           eyeball->descriptorSet,

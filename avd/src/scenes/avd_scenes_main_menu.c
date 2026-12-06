@@ -55,7 +55,12 @@ static bool PRIV_avdSetupMainMenuCard(const char *imageAsset, const char *title,
         &card->thumbnailImage.defaultSubresource,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VkWriteDescriptorSet writeDescriptorSet = {0};
-    AVD_CHECK(avdWriteImageDescriptorSet(&writeDescriptorSet, card->descriptorSet, 0, &thumbnailImageInfo));
+    AVD_CHECK(avdWriteImageDescriptorSet(
+        &writeDescriptorSet,
+        card->descriptorSet,
+        0,
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        &thumbnailImageInfo));
     vkUpdateDescriptorSets(vulkan->device, 1, &writeDescriptorSet, 0, NULL);
 
     return true;

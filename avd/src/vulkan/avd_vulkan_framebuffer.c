@@ -47,7 +47,12 @@ static bool PRIV_avdVulkanFramebufferAttachmentDescriptorsCreate(AVD_Vulkan *vul
         &attachment->image.defaultSubresource,
         imageLayout);
     VkWriteDescriptorSet writeDescriptorSet = {0};
-    AVD_CHECK(avdWriteImageDescriptorSet(&writeDescriptorSet, attachment->descriptorSet, 0, &imageInfo));
+    AVD_CHECK(avdWriteImageDescriptorSet(
+        &writeDescriptorSet,
+        attachment->descriptorSet,
+        0,
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        &imageInfo));
     vkUpdateDescriptorSets(vulkan->device, 1, &writeDescriptorSet, 0, NULL);
 
     return true;
