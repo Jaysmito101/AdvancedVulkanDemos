@@ -1,6 +1,7 @@
 #include "scenes/erosion_simulation/avd_scenes_erosion_simulation.h"
 
 #include "avd_application.h"
+#include "core/avd_utils.h"
 #include "geom/avd_3d_matrices.h"
 #include "math/avd_math_base.h"
 #include "scenes/avd_scenes.h"
@@ -9,6 +10,12 @@
 #define AVD_EROSION_TERRAIN_MIN_RESOLUTION            512u
 #define AVD_EROSION_TERRAIN_MAX_RESOLUTION_INDEX      8u
 #define AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX 17u
+#define AVD_EROSION_TERRAIN_MIN_RENDER_GRID_RESOLUTION 128u
+#define AVD_EROSION_TERRAIN_RENDER_GRID_RESOLUTION_STEP 16u
+#define AVD_EROSION_TERRAIN_SIZE                       9.5f
+#define AVD_EROSION_TERRAIN_HEIGHT_SCALE               1.25f
+#define AVD_EROSION_TERRAIN_FOV_DEGREES                55.0f
+#define AVD_EROSION_TERRAIN_LOD_TARGET_CELL_PIXELS      1.5f
 
 typedef struct {
     uint32_t seed;
@@ -251,8 +258,46 @@ static bool PRIV_avdSceneErosionSimulationGenerateTerrain(
     return true;
 }
 
+static uint32_t PRIV_avdSceneErosionSimulationGetRenderGridResolution(
+    const AVD_SceneErosionSimulation *erosionSimulation,
+    uint32_t textureResolution,
+    uint32_t viewportHeight)
+{
+    AVD_ASSERT(erosionSimulation != NULL);
+
+    if (!erosionSimulation->terrainLodEnabled || viewportHeight == 0) {
+        return textureResolution;
+    }
+
+    AVD_Vector3 terrainCenter = avdVec3(0.0f, AVD_EROSION_TERRAIN_HEIGHT_SCALE * 0.5f, 0.0f);
+    float cameraDistance = avdVec3Length(avdVec3Subtract(erosionSimulation->camera.cameraPosition, terrainCenter));
+    cameraDistance        = avdMax(cameraDistance, 0.1f);
+
+    float verticalFieldOfView = avdDeg2Rad(AVD_EROSION_TERRAIN_FOV_DEGREES);
+    float pixelsPerWorldUnit  = (float)viewportHeight /
+                                (2.0f * avdTan(verticalFieldOfView * 0.5f) * cameraDistance);
+    float desiredGridResolution = AVD_EROSION_TERRAIN_SIZE * pixelsPerWorldUnit /
+                                  AVD_EROSION_TERRAIN_LOD_TARGET_CELL_PIXELS;
+    if (desiredGridResolution >= (float)textureResolution) {
+        return textureResolution;
+    }
+    if (desiredGridResolution <= (float)AVD_EROSION_TERRAIN_MIN_RENDER_GRID_RESOLUTION) {
+        return AVD_MIN(textureResolution, AVD_EROSION_TERRAIN_MIN_RENDER_GRID_RESOLUTION);
+    }
+
+    uint32_t gridResolution = (uint32_t)desiredGridResolution;
+    if ((float)gridResolution < desiredGridResolution) {
+        gridResolution++;
+    }
+    gridResolution = avdRoundUpToMultipleU32(
+        gridResolution,
+        AVD_EROSION_TERRAIN_RENDER_GRID_RESOLUTION_STEP);
+    return AVD_MIN(gridResolution, textureResolution);
+}
+
 static void PRIV_avdSceneErosionSimulationFormatStatusText(
     const AVD_SceneErosionSimulation *erosionSimulation,
+    uint32_t viewportHeight,
     char *statusText,
     size_t statusTextSize)
 {
@@ -261,6 +306,10 @@ static void PRIV_avdSceneErosionSimulationFormatStatusText(
     AVD_ASSERT(statusTextSize > 0);
 
     uint32_t resolution          = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
+    uint32_t renderGridResolution = PRIV_avdSceneErosionSimulationGetRenderGridResolution(
+        erosionSimulation,
+        resolution,
+        viewportHeight);
     const char *generationStatus = erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_GENERATING
                                        ? "generating"
                                    : erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_READY ? "ready"
@@ -271,12 +320,15 @@ static void PRIV_avdSceneErosionSimulationFormatStatusText(
         "R16_UNORM terrain: %u x %u  |  seed %u\n"
         "W/A/S/D move  Q/E up/down  Arrows or left-drag look\n"
         "Wheel zoom  [ / ] resolution  R regenerate  Esc menu\n"
-        "Home reset camera\n"
-        "Terrain: %s",
+        "Home reset camera  L toggle LOD\n"
+        "Terrain: %s  |  LOD %s  |  grid %u x %u",
         resolution,
         resolution,
         erosionSimulation->terrainGeneration.seed,
-        generationStatus);
+        generationStatus,
+        erosionSimulation->terrainLodEnabled ? "on" : "off",
+        renderGridResolution,
+        renderGridResolution);
 }
 
 static bool PRIV_avdSceneErosionSimulationUpdateStatusText(
@@ -289,6 +341,7 @@ static bool PRIV_avdSceneErosionSimulationUpdateStatusText(
     char statusText[256] = {0};
     PRIV_avdSceneErosionSimulationFormatStatusText(
         erosionSimulation,
+        appState->renderer.sceneFramebuffer.height,
         statusText,
         sizeof(statusText));
 
@@ -349,6 +402,7 @@ bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scen
     erosionSimulation->terrainGeneration.seed            = 1;
     erosionSimulation->terrainGeneration.state           = AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION;
     erosionSimulation->terrainGeneration.requested       = true;
+    erosionSimulation->terrainLodEnabled                 = true;
 
     PRIV_avdSceneErosionSimulationResetCamera(erosionSimulation);
 
@@ -356,6 +410,7 @@ bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scen
     uint32_t initialResolution  = AVD_EROSION_TERRAIN_MIN_RESOLUTION << erosionSimulation->terrainGeneration.resolutionIndex;
     PRIV_avdSceneErosionSimulationFormatStatusText(
         erosionSimulation,
+        appState->renderer.sceneFramebuffer.height,
         initialStatusText,
         sizeof(initialStatusText));
 
@@ -469,6 +524,8 @@ void avdSceneErosionSimulationInputEvent(struct AVD_AppState *appState, union AV
         }
         if (event->key.key == GLFW_KEY_HOME) {
             PRIV_avdSceneErosionSimulationResetCamera(erosionSimulation);
+        } else if (event->key.key == GLFW_KEY_L) {
+            erosionSimulation->terrainLodEnabled = !erosionSimulation->terrainLodEnabled;
         } else if (event->key.key == GLFW_KEY_LEFT_BRACKET && erosionSimulation->terrainGeneration.resolutionIndex > 0) {
             erosionSimulation->terrainGeneration.resolutionIndex--;
         } else if (event->key.key == GLFW_KEY_RIGHT_BRACKET &&
@@ -546,14 +603,17 @@ bool avdSceneErosionSimulationRender(struct AVD_AppState *appState, union AVD_Sc
     projectionMatrix.m[5] = -projectionMatrix.m[5];
     if (erosionSimulation->terrainGeneration.state == AVD_EROSION_TERRAIN_STATE_READY) {
         uint32_t textureResolution                        = erosionSimulation->terrainHeightmap.info.width;
-        uint32_t gridResolution                           = textureResolution;
+        uint32_t gridResolution                           = PRIV_avdSceneErosionSimulationGetRenderGridResolution(
+            erosionSimulation,
+            textureResolution,
+            renderer->sceneFramebuffer.height);
         uint32_t verticesPerRow                           = gridResolution * 6u;
         AVD_ErosionTerrainDrawPushConstants pushConstants = {
             .viewProjectionMatrix     = avdMat4x4Multiply(projectionMatrix, erosionSimulation->camera.matrix),
             .gridResolution           = gridResolution,
             .textureResolution        = textureResolution,
-            .terrainSize              = 9.5f,
-            .heightScale              = 1.25f,
+            .terrainSize              = AVD_EROSION_TERRAIN_SIZE,
+            .heightScale              = AVD_EROSION_TERRAIN_HEIGHT_SCALE,
             .heightmapDescriptorIndex = AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX,
         };
 

@@ -24,6 +24,7 @@ typedef struct AVD_SceneErosionSimulation {
     AVD_RenderableText title;
     AVD_RenderableText status;
     AVD_FpsCamera camera;
+    bool terrainLodEnabled;
 
     AVD_VulkanImage terrainHeightmap;
     VkCommandBuffer terrainComputeCommandBuffer;
