@@ -482,7 +482,12 @@ bool avdPipelineUtilsCreateComputeLayoutAndPipeline(
     return true;
 }
 
-bool avdWriteImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo)
+bool avdWriteImageDescriptorSet(
+    VkWriteDescriptorSet *writeDescriptorSet,
+    VkDescriptorSet descriptorSet,
+    uint32_t binding,
+    VkDescriptorType descriptorType,
+    VkDescriptorImageInfo *imageInfo)
 {
     AVD_ASSERT(writeDescriptorSet != NULL);
     AVD_ASSERT(descriptorSet != VK_NULL_HANDLE);
@@ -494,29 +499,7 @@ bool avdWriteImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDesc
         .dstBinding       = binding,
         .dstArrayElement  = 0,
         .descriptorCount  = 1,
-        .descriptorType   = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        .pImageInfo       = imageInfo,
-        .pBufferInfo      = NULL,
-        .pTexelBufferView = NULL,
-    };
-
-    return true;
-}
-
-bool avdWriteStorageImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo)
-{
-    AVD_ASSERT(writeDescriptorSet != NULL);
-    AVD_ASSERT(descriptorSet != VK_NULL_HANDLE);
-    AVD_ASSERT(imageInfo != NULL);
-
-    *writeDescriptorSet = (VkWriteDescriptorSet){
-        .sType            = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-        .pNext            = NULL,
-        .dstSet           = descriptorSet,
-        .dstBinding       = binding,
-        .dstArrayElement  = 0,
-        .descriptorCount  = 1,
-        .descriptorType   = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        .descriptorType   = descriptorType,
         .pImageInfo       = imageInfo,
         .pBufferInfo      = NULL,
         .pTexelBufferView = NULL,

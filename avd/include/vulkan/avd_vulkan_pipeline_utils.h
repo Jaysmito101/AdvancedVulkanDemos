@@ -96,9 +96,12 @@ bool avdAllocateDescriptorSet(
     VkDescriptorSetLayout descriptorSetLayout,
     VkDescriptorSet *descriptorSet);
 
-bool avdWriteImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo);
-// imageInfo must use a storage-image compatible layout, typically VK_IMAGE_LAYOUT_GENERAL.
-bool avdWriteStorageImageDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorImageInfo *imageInfo);
+bool avdWriteImageDescriptorSet(
+    VkWriteDescriptorSet *writeDescriptorSet,
+    VkDescriptorSet descriptorSet,
+    uint32_t binding,
+    VkDescriptorType descriptorType,
+    VkDescriptorImageInfo *imageInfo);
 bool avdWriteBufferDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorBufferInfo *bufferInfo);
 bool avdWriteUniformBufferDescriptorSet(VkWriteDescriptorSet *writeDescriptorSet, VkDescriptorSet descriptorSet, uint32_t binding, VkDescriptorBufferInfo *bufferInfo);
 
