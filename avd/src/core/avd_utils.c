@@ -32,6 +32,27 @@ uint32_t avdHashString(const char *str)
     return avdHashBuffer(str, strlen(str));
 }
 
+uint32_t avdRoundUpToMultipleU32(uint32_t value, uint32_t multiple)
+{
+    if (multiple == 0u) {
+        AVD_ASSERT(multiple != 0u);
+        return value;
+    }
+
+    uint32_t remainder = value % multiple;
+    if (remainder == 0u) {
+        return value;
+    }
+
+    uint32_t increment = multiple - remainder;
+    if (value > UINT32_MAX - increment) {
+        AVD_ASSERT(value <= UINT32_MAX - increment);
+        return value;
+    }
+
+    return value + increment;
+}
+
 const char *avdGetTempDirPath(void)
 {
     static char tempDirPath[2048];
