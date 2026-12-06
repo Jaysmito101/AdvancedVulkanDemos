@@ -10,6 +10,8 @@
 #define AVD_EROSION_TERRAIN_MIN_RESOLUTION            512u
 #define AVD_EROSION_TERRAIN_MAX_RESOLUTION_INDEX      8u
 #define AVD_EROSION_TERRAIN_BINDLESS_DESCRIPTOR_INDEX 17u
+#define AVD_EROSION_TERRAIN_CAMERA_HORIZONTAL_LIMIT   (AVD_EROSION_TERRAIN_SIZE * 0.75f)
+#define AVD_EROSION_TERRAIN_CAMERA_MAX_HEIGHT          AVD_EROSION_TERRAIN_SIZE
 #define AVD_EROSION_TERRAIN_MIN_RENDER_GRID_RESOLUTION 128u
 #define AVD_EROSION_TERRAIN_RENDER_GRID_RESOLUTION_STEP 16u
 #define AVD_EROSION_TERRAIN_SIZE                       9.5f
@@ -43,6 +45,17 @@ static void PRIV_avdSceneErosionSimulationResetCamera(AVD_SceneErosionSimulation
     AVD_ASSERT(erosionSimulation != NULL);
 
     avdFpsCameraInit(&erosionSimulation->camera);
+    avdFpsCameraSetPositionBounds(
+        &erosionSimulation->camera,
+        avdVec3(
+            -AVD_EROSION_TERRAIN_CAMERA_HORIZONTAL_LIMIT,
+            AVD_EROSION_TERRAIN_HEIGHT_SCALE + 0.15f,
+            -AVD_EROSION_TERRAIN_CAMERA_HORIZONTAL_LIMIT),
+        avdVec3(
+            AVD_EROSION_TERRAIN_CAMERA_HORIZONTAL_LIMIT,
+            AVD_EROSION_TERRAIN_CAMERA_MAX_HEIGHT,
+            AVD_EROSION_TERRAIN_CAMERA_HORIZONTAL_LIMIT));
+    avdFpsCameraSetPitchLimits(&erosionSimulation->camera, avdVec2(-AVD_PI * 0.45f, -avdDeg2Rad(2.0f)));
     avdFpsCameraSetPosition(&erosionSimulation->camera, avdVec3(8.8f, 7.0f, 9.6f));
     avdFpsCameraLookAt(
         &erosionSimulation->camera,
