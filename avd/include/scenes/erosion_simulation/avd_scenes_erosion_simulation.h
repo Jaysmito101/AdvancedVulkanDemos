@@ -8,13 +8,20 @@
 typedef enum {
     AVD_EROSION_TERRAIN_STATE_NEEDS_GENERATION,
     AVD_EROSION_TERRAIN_STATE_GENERATING,
+    AVD_EROSION_TERRAIN_STATE_COPYING,
     AVD_EROSION_TERRAIN_STATE_READY,
 } AVD_ErosionTerrainState;
+
+typedef enum {
+    AVD_EROSION_TERRAIN_RENDER_STATE_EMPTY,
+    AVD_EROSION_TERRAIN_RENDER_STATE_READY,
+} AVD_ErosionTerrainRenderState;
 
 typedef struct {
     uint32_t resolutionIndex;
     uint32_t seed;
     AVD_ErosionTerrainState state;
+    AVD_ErosionTerrainRenderState renderState;
     bool requested;
 } AVD_ErosionTerrainGeneration;
 
@@ -26,9 +33,10 @@ typedef struct AVD_SceneErosionSimulation {
     AVD_FpsCamera camera;
     bool terrainLodEnabled;
 
+    AVD_VulkanImage terrainGenerationHeightmap;
     AVD_VulkanImage terrainHeightmap;
     VkCommandBuffer terrainComputeCommandBuffer;
-    VkFence terrainComputeFence;
+    VkFence terrainWorkFence;
 
     VkPipelineLayout computePipelineLayout;
     VkPipeline computePipeline;
