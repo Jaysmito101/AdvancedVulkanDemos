@@ -56,9 +56,8 @@ typedef struct {
 typedef struct {
     uint32_t resolutionIndex;
     uint32_t seed;
-    AVD_ErosionTerrainState state;
-    AVD_ErosionTerrainRenderState renderState;
     bool requested;
+    AVD_ErosionTerrainState state;
 } AVD_ErosionTerrainGeneration;
 
 typedef struct AVD_SceneErosionSimulation {
