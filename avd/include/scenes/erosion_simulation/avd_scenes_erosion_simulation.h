@@ -32,6 +32,28 @@ typedef enum {
 } AVD_ErosionModel;
 
 typedef struct {
+    AVD_ErosionModel type;
+    union {
+        struct { int incisionRateLevel; } watershed;
+        struct { int mobilityLevel; } bedload;
+        struct { int rainfallLevel; } runoff;
+        struct { int reposeSlopeLevel; } thermal;
+        struct { int windSpeedLevel; } wind;
+        struct { int diffusivityLevel; } creep;
+        struct { int seaLevelAdjustmentLevel; } coast;
+        struct { int valleyWidthLevel; } trough;
+        struct { int grooveSpacingLevel; } flutes;
+        struct { int layerSpacingLevel; } terraces;
+        struct { int stormStrengthLevel; } debris;
+        struct { int snowlineLevel; } glacier;
+        struct { int rechargeLevel; } karst;
+        struct { int cutDepthLevel; } canyon;
+        struct { int capSpacingLevel; } spires;
+        struct { int finSpacingLevel; } fins;
+    } value;
+} AVD_ErosionParameter;
+
+typedef struct {
     uint32_t resolutionIndex;
     uint32_t seed;
     AVD_ErosionTerrainState state;
