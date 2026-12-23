@@ -3,7 +3,10 @@
 
 #include "common/avd_fps_camera.h"
 #include "scenes/avd_scenes_base.h"
+#include "vulkan/avd_vulkan_buffer.h"
 #include "vulkan/avd_vulkan_image.h"
+
+#define AVD_EROSION_RENDER_BUFFER_COUNT 2
 
 typedef enum {
     AVD_EROSION_TERRAIN_IDLE,
@@ -54,11 +57,39 @@ typedef struct {
 } AVD_ErosionParameter;
 
 typedef struct {
-    uint32_t resolutionIndex;
     uint32_t seed;
     bool requested;
     AVD_ErosionTerrainState state;
 } AVD_ErosionTerrainGeneration;
+
+typedef struct {
+    uint32_t operation;
+    uint32_t seed;
+    AVD_ErosionParameter parameter; 
+    uint32_t iteration;
+} AVD_ErosionJob;
+
+typedef struct {
+    AVD_ErosionJob runningJob; 
+    AVD_ErosionParameter parameter; 
+    uint32_t completedSteps;
+    bool playing;
+} AVD_ErosionSimulation;
+
+typedef struct {
+    AVD_VulkanImage originalHeightmap;
+    AVD_VulkanImage bed;
+    AVD_VulkanImage water;
+    AVD_VulkanImage sediment;
+    AVD_VulkanImage discharge;
+    AVD_VulkanImage sedimentFlux;
+} AVD_ErosionWorkBuffer;
+
+typedef struct {
+    AVD_ErosionWorkBuffer work;
+    AVD_VulkanImage renderHeightmaps[AVD_EROSION_RENDER_BUFFER_COUNT];
+    int frontIndex;
+} AVD_ErosionTerrain;
 
 typedef struct AVD_SceneErosionSimulation {
     AVD_SceneType type;
@@ -67,18 +98,21 @@ typedef struct AVD_SceneErosionSimulation {
     AVD_RenderableText status;
     AVD_FpsCamera camera;
     bool terrainLodEnabled;
+    bool statusNeedsUpdate;
+    uint32_t statusGridResolution;
 
-    AVD_VulkanImage terrainGenerationHeightmap;
-    AVD_VulkanImage terrainHeightmap;
+    AVD_ErosionTerrainGeneration terrainGeneration;
+    AVD_ErosionSimulation simulation;
+    AVD_ErosionTerrain terrain;
+    AVD_VulkanBuffer tileIndices;
     VkCommandBuffer terrainComputeCommandBuffer;
     VkFence terrainWorkFence;
+    VkFence backBufferFence; 
 
     VkPipelineLayout computePipelineLayout;
     VkPipeline computePipeline;
     VkPipelineLayout graphicsPipelineLayout;
     VkPipeline graphicsPipeline;
-
-    AVD_ErosionTerrainGeneration terrainGeneration;
 } AVD_SceneErosionSimulation;
 
 bool avdSceneErosionSimulationInit(struct AVD_AppState *appState, union AVD_Scene *scene);
