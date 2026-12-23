@@ -36,7 +36,7 @@ typedef struct {
     union {
         struct { int incisionRateLevel; } watershed;
         struct { int mobilityLevel; } bedload;
-        struct { int rainfallLevel; } runoff;
+        struct { int rainfallLevel; bool raining; } runoff;
         struct { int reposeSlopeLevel; } thermal;
         struct { int windSpeedLevel; } wind;
         struct { int diffusivityLevel; } creep;
