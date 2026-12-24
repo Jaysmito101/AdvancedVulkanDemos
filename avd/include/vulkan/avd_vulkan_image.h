@@ -7,6 +7,9 @@ typedef struct {
     VkFormat format;
     VkImageUsageFlags usage;
     VkImageCreateFlags flags;
+    VkSharingMode sharingMode;
+    uint32_t queueFamilyIndexCount;
+    const uint32_t *pQueueFamilyIndices;
 
     VkSamplerAddressMode samplerAddressMode;
     VkFilter samplerFilter;
@@ -26,8 +29,8 @@ typedef struct {
     AVD_Bool initialized;
 
     VkImageView imageView;
+    VkSampler sampler;
     VkImageSubresourceRange subresourceRange;
-    VkDescriptorImageInfo descriptorImageInfo;
 } AVD_VulkanImageSubresource;
 
 typedef struct {
@@ -61,6 +64,8 @@ typedef struct {
 } AVD_VulkanImage;
 
 AVD_VulkanImageCreateInfo avdVulkanImageGetDefaultCreateInfo(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, const char *label);
+// Checks the required flags in the format's optimal-tiling feature set.
+bool avdVulkanImageSupportsFormatFeatures(AVD_Vulkan *vulkan, VkFormat format, VkFormatFeatureFlags requiredFeatures);
 AVD_Bool avdVulkanImageIsFormatBiplanar(VkFormat format);
 AVD_Bool avdVulkanImageIsFormatTriplanar(VkFormat format);
 AVD_Bool avdVulkanImageGetPlaneFormats(VkFormat format, AVD_Size planeIndex, VkFormat *outFormatPlane0);
@@ -105,6 +110,9 @@ bool avdVulkanImageSubresourceCreate(
     void *viewPNext,
     const char *label,
     AVD_VulkanImageSubresource *outSubresource);
+VkDescriptorImageInfo avdVulkanImageSubresourceGetDescriptorInfo(
+    const AVD_VulkanImageSubresource *subresource,
+    VkImageLayout imageLayout);
 void avdVulkanImageSubresourceDestroy(AVD_Vulkan *vulkan, AVD_VulkanImageSubresource *subresource);
 
 bool avdVulkanImageYCbCrSubresourceCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, VkImageSubresourceRange subresourceRange, bool useConversionIfAvailable, AVD_VulkanImageYCbCrSubresource *outSubresource);

@@ -51,11 +51,12 @@ static const char *PRIV_avd_VulkanYCbCrConversionExtensions[] = {
 static AVD_VulkanFeatures *PRIV_avdVulkanFeaturesInit(AVD_VulkanFeatures *features)
 {
     AVD_ASSERT(features != NULL);
-    features->rayTracing      = false;
-    features->videoCore       = false;
-    features->videoDecode     = false;
-    features->videoEncode     = false;
-    features->ycbcrConversion = false;
+    features->rayTracing                        = false;
+    features->videoCore                         = false;
+    features->videoDecode                       = false;
+    features->videoEncode                       = false;
+    features->ycbcrConversion                   = false;
+    features->shaderStorageImageExtendedFormats = false;
     return features;
 }
 
@@ -236,6 +237,8 @@ static bool PRIV_avdVulkanPhysicalDeviceCheckFeatures(VkPhysicalDevice device, A
         AVD_LOG_WARN("Sampler anisotropy not supported");
         return false;
     }
+
+    outFeatures->shaderStorageImageExtendedFormats = features.shaderStorageImageExtendedFormats;
 
     // TODO: Add all the feature checks here! (NOW ITS INCOMPLETE)
 
@@ -446,11 +449,12 @@ static bool PRIV_avdVulkanCreateDevice(AVD_Vulkan *vulkan, VkSurfaceKHR *surface
     VkPhysicalDeviceFeatures2 deviceFeatures2 = {
         .sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .features = (VkPhysicalDeviceFeatures){
-            .multiDrawIndirect       = VK_TRUE,
-            .pipelineStatisticsQuery = VK_TRUE,
-            .samplerAnisotropy       = VK_TRUE,
-            .shaderInt64             = VK_TRUE,
-            .shaderInt16             = VK_TRUE,
+            .multiDrawIndirect                 = VK_TRUE,
+            .pipelineStatisticsQuery           = VK_TRUE,
+            .samplerAnisotropy                 = VK_TRUE,
+            .shaderInt64                       = VK_TRUE,
+            .shaderInt16                       = VK_TRUE,
+            .shaderStorageImageExtendedFormats = vulkan->supportedFeatures.shaderStorageImageExtendedFormats ? VK_TRUE : VK_FALSE,
         },
         .pNext = &swapchainMaintenance1Features,
     };

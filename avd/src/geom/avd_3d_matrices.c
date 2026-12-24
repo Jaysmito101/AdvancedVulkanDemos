@@ -19,7 +19,7 @@ AVD_Matrix4x4 avdMatPerspective(AVD_Float fovY, AVD_Float aspect, AVD_Float near
     return avdMat4x4(
         1.0f / (aspect * tanHalfFovY), 0.0f, 0.0f, 0.0f,
         0.0f, 1.0f / tanHalfFovY, 0.0f, 0.0f,
-        0.0f, 0.0f, -(farZ + nearZ) / (farZ - nearZ), -2.0f * farZ * nearZ / (farZ - nearZ),
+        0.0f, 0.0f, farZ / (nearZ - farZ), farZ * nearZ / (nearZ - farZ),
         0.0f, 0.0f, -1.0f, 0.0f);
 }
 

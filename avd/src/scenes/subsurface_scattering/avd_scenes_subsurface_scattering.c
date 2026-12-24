@@ -117,10 +117,22 @@ static void PRIV_avdSetupBindlessDescriptorWrite(
     AVD_VulkanDescriptorType descriptorType,
     uint32_t index,
     AVD_VulkanImage *image,
-    VkWriteDescriptorSet *write)
+    VkImageLayout imageLayout,
+    VkDescriptorImageInfo *descriptorImageInfos,
+    VkWriteDescriptorSet *descriptorSetWrites,
+    uint32_t *descriptorWriteCount)
 {
-    AVD_ASSERT(write != NULL);
+    AVD_ASSERT(descriptorImageInfos != NULL);
+    AVD_ASSERT(descriptorSetWrites != NULL);
+    AVD_ASSERT(descriptorWriteCount != NULL);
     AVD_ASSERT(image != NULL);
+
+    uint32_t descriptorWriteIndex = *descriptorWriteCount;
+    VkDescriptorImageInfo *imageInfo = &descriptorImageInfos[descriptorWriteIndex];
+    VkWriteDescriptorSet *write = &descriptorSetWrites[descriptorWriteIndex];
+    *imageInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &image->defaultSubresource,
+        imageLayout);
 
     write->sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     write->dstSet          = vulkan->bindlessDescriptorSet;
@@ -128,32 +140,43 @@ static void PRIV_avdSetupBindlessDescriptorWrite(
     write->dstBinding      = (uint32_t)descriptorType;
     write->descriptorType  = avdVulkanToVkDescriptorType(descriptorType);
     write->dstArrayElement = index;
-    write->pImageInfo      = &image->defaultSubresource.descriptorImageInfo;
+    write->pImageInfo      = imageInfo;
+
+    *descriptorWriteCount = descriptorWriteIndex + 1;
 }
 
 #define AVD_SETUP_BINDLESS_IMAGE_DESCRIPTOR_WRITE(index, image) \
-    PRIV_avdSetupBindlessDescriptorWrite(                       \
-        vulkan,                                                 \
-        AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,      \
-        index,                                                  \
-        &subsurfaceScattering->image,                           \
-        &descriptorSetWrites[descriptorWriteCount++]);
+    PRIV_avdSetupBindlessDescriptorWrite(                            \
+        vulkan,                                                      \
+        AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,           \
+        index,                                                       \
+        &subsurfaceScattering->image,                                \
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,                    \
+        descriptorImageInfos,                                       \
+        descriptorSetWrites,                                        \
+        &descriptorWriteCount);
 
-#define AVD_SETUP_BINDLESS_DEPTH_DESCRIPTOR_WRITE(index, framebuffer)    \
-    PRIV_avdSetupBindlessDescriptorWrite(                                \
-        vulkan,                                                          \
-        AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,               \
-        index,                                                           \
-        &subsurfaceScattering->framebuffer.depthStencilAttachment.image, \
-        &descriptorSetWrites[descriptorWriteCount++]);
+#define AVD_SETUP_BINDLESS_DEPTH_DESCRIPTOR_WRITE(index, framebuffer)       \
+    PRIV_avdSetupBindlessDescriptorWrite(                                   \
+        vulkan,                                                             \
+        AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,                  \
+        index,                                                              \
+        &subsurfaceScattering->framebuffer.depthStencilAttachment.image,    \
+        VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,                    \
+        descriptorImageInfos,                                              \
+        descriptorSetWrites,                                               \
+        &descriptorWriteCount);
 
-#define AVD_SETUP_BINDLESS_DESCRIPTOR_WRITE(index, framebuffer, imageIndex)                             \
-    PRIV_avdSetupBindlessDescriptorWrite(                                                               \
-        vulkan,                                                                                         \
-        AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,                                              \
-        index,                                                                                          \
-        &avdVulkanFramebufferGetColorAttachment(&subsurfaceScattering->framebuffer, imageIndex)->image, \
-        &descriptorSetWrites[descriptorWriteCount++]);
+#define AVD_SETUP_BINDLESS_DESCRIPTOR_WRITE(index, framebuffer, imageIndex)                                \
+    PRIV_avdSetupBindlessDescriptorWrite(                                                                  \
+        vulkan,                                                                                            \
+        AVD_VULKAN_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,                                                 \
+        index,                                                                                             \
+        &avdVulkanFramebufferGetColorAttachment(&subsurfaceScattering->framebuffer, imageIndex)->image,    \
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,                                                          \
+        descriptorImageInfos,                                                                             \
+        descriptorSetWrites,                                                                              \
+        &descriptorWriteCount);
 
 static bool PRIV_avdSetupBindlessDescriptors(AVD_SceneSubsurfaceScattering *subsurfaceScattering, AVD_Vulkan *vulkan)
 {
@@ -161,6 +184,7 @@ static bool PRIV_avdSetupBindlessDescriptors(AVD_SceneSubsurfaceScattering *subs
     AVD_ASSERT(vulkan != NULL);
 
     VkWriteDescriptorSet descriptorSetWrites[64] = {0};
+    VkDescriptorImageInfo descriptorImageInfos[64] = {0};
     uint32_t descriptorWriteCount                = 0;
 
     AVD_SETUP_BINDLESS_DESCRIPTOR_WRITE(AVD_SSS_RENDER_MODE_SCENE_ALBEDO, gBuffer, 0);

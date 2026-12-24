@@ -5,6 +5,7 @@
 
 uint32_t avdHashBuffer(const void *buffer, size_t size);
 uint32_t avdHashString(const char *str);
+uint32_t avdRoundUpToMultipleU32(uint32_t value, uint32_t multiple);
 void avdPrintShaderWithLineNumbers(const char *shaderCode, const char *shaderName);
 const char *avdGetTempDirPath(void);
 bool avdDirectoryExists(const char *path);

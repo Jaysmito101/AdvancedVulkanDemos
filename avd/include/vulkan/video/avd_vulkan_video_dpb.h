@@ -39,7 +39,6 @@ bool avdVulkanVideoDecodeDPBCreate(
     const char *label);
 void avdVulkanVideoDPBDestroy(AVD_Vulkan *vulkan, AVD_VulkanVideoDPB *dpb);
 
-
 bool avdVulkanVideoDPBInitializeLayouts(AVD_Vulkan *vulkan, AVD_VulkanVideoDPB *dpb, VkCommandBuffer commandBuffer);
 bool avdVulkanVideoDecodeDPBTransitionImageLayout(
     AVD_Vulkan *vulkan,

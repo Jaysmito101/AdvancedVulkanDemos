@@ -58,6 +58,7 @@ AVD_VulkanImageCreateInfo avdVulkanImageGetDefaultCreateInfo(uint32_t width, uin
     info.usage                     = usage;
 
     info.flags       = 0;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.depth       = 1;
     info.arrayLayers = 1;
     info.mipLevels   = 1;
@@ -74,6 +75,19 @@ AVD_VulkanImageCreateInfo avdVulkanImageGetDefaultCreateInfo(uint32_t width, uin
     }
 
     return info;
+}
+
+bool avdVulkanImageSupportsFormatFeatures(AVD_Vulkan *vulkan, VkFormat format, VkFormatFeatureFlags requiredFeatures)
+{
+    AVD_ASSERT(vulkan != NULL);
+    AVD_ASSERT(vulkan->physicalDevice != VK_NULL_HANDLE);
+    AVD_ASSERT(format != VK_FORMAT_UNDEFINED);
+    AVD_ASSERT(requiredFeatures != 0);
+
+    VkFormatProperties formatProperties = {0};
+    vkGetPhysicalDeviceFormatProperties(vulkan->physicalDevice, format, &formatProperties);
+
+    return (formatProperties.optimalTilingFeatures & requiredFeatures) == requiredFeatures;
 }
 
 bool avdVulkanImageCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, AVD_VulkanImageCreateInfo createInfo)
@@ -96,9 +110,20 @@ bool avdVulkanImageCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, AVD_Vulkan
     imageInfo.samples           = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling            = VK_IMAGE_TILING_OPTIMAL;
     imageInfo.usage             = createInfo.usage;
-    imageInfo.sharingMode       = VK_SHARING_MODE_EXCLUSIVE;
-    imageInfo.initialLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-    imageInfo.flags             = createInfo.flags;
+    imageInfo.sharingMode       = createInfo.sharingMode;
+    if (createInfo.sharingMode == VK_SHARING_MODE_CONCURRENT) {
+        AVD_CHECK_MSG(
+            createInfo.queueFamilyIndexCount > 1 && createInfo.pQueueFamilyIndices != NULL,
+            "Concurrent image sharing requires at least two queue families\n");
+        imageInfo.queueFamilyIndexCount = createInfo.queueFamilyIndexCount;
+        imageInfo.pQueueFamilyIndices   = createInfo.pQueueFamilyIndices;
+    } else {
+        AVD_CHECK_MSG(
+            createInfo.queueFamilyIndexCount == 0,
+            "Exclusive image sharing must not specify queue families\n");
+    }
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.flags         = createInfo.flags;
 
     bool isVideoDecodeImage = createInfo.usage & VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR ||
                               createInfo.usage & VK_IMAGE_USAGE_VIDEO_DECODE_SRC_BIT_KHR ||
@@ -155,6 +180,9 @@ bool avdVulkanImageCreate(AVD_Vulkan *vulkan, AVD_VulkanImage *image, AVD_Vulkan
 
     // store dimensions for upload
     image->info = createInfo;
+    // Queue-family indices are only needed during vkCreateImage.
+    image->info.queueFamilyIndexCount = 0;
+    image->info.pQueueFamilyIndices   = NULL;
 
     AVD_CHECK(avdVulkanFramebufferCreateSampler(
         vulkan,
@@ -279,14 +307,26 @@ bool avdVulkanImageSubresourceCreate(
         image->info.label[0] != '\0' ? image->info.label : "Unnamed",
         label ? label : "Unnamed");
 
-    outSubresource->descriptorImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    outSubresource->descriptorImageInfo.imageView   = outSubresource->imageView;
-    outSubresource->descriptorImageInfo.sampler     = image->sampler;
+    outSubresource->sampler = image->sampler;
 
     outSubresource->subresourceRange = subresourceRange;
     outSubresource->initialized      = true;
 
     return true;
+}
+
+VkDescriptorImageInfo avdVulkanImageSubresourceGetDescriptorInfo(
+    const AVD_VulkanImageSubresource *subresource,
+    VkImageLayout imageLayout)
+{
+    AVD_ASSERT(subresource != NULL);
+    AVD_ASSERT(subresource->initialized);
+
+    return (VkDescriptorImageInfo){
+        .sampler     = subresource->sampler,
+        .imageView   = subresource->imageView,
+        .imageLayout = imageLayout,
+    };
 }
 
 void avdVulkanImageSubresourceDestroy(AVD_Vulkan *vulkan, AVD_VulkanImageSubresource *subresource)
@@ -365,6 +405,10 @@ bool avdVulkanImageTransitionLayout(AVD_VulkanImage *image, VkCommandBuffer comm
             // Make sure any shader reads from the image have been finished
             barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
             break;
+        case VK_IMAGE_LAYOUT_GENERAL:
+            // General layout may be used for shader reads and storage image writes
+            barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            break;
         default:
             // Other source layouts aren't handled (yet)
             // AVD_LOG_WARN("Unhandled old layout transition: %d", oldLayout);
@@ -408,6 +452,10 @@ bool avdVulkanImageTransitionLayout(AVD_VulkanImage *image, VkCommandBuffer comm
                 barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             }
             barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_GENERAL:
+            // General layout may be used for shader reads and storage image writes
+            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             break;
         default:
             // Other source layouts aren't handled (yet)
@@ -930,7 +978,7 @@ bool avdVulkanImageYCbCrSubresourceCreate(
             &conversionInfo,
             "Image/YCbCr/Conversion",
             &outSubresource->conv.rgb));
-        outSubresource->conv.rgb.descriptorImageInfo.sampler = outSubresource->conv.sampler;
+        outSubresource->conv.rgb.sampler = outSubresource->conv.sampler;
     }
 
     // create raw subresources anyways

@@ -1,6 +1,78 @@
 #include "common/avd_fps_camera.h"
 #include "geom/avd_3d_matrices.h"
 
+static AVD_Float PRIV_avdFpsCameraConstrainMovementComponent(
+    AVD_Float position,
+    AVD_Float movement,
+    AVD_Float min,
+    AVD_Float max)
+{
+    AVD_Float nextPosition = position + movement;
+    if (nextPosition < min) {
+        return min - position;
+    }
+    if (nextPosition > max) {
+        return max - position;
+    }
+    return movement;
+}
+
+static void PRIV_avdFpsCameraConstrainMovement(AVD_FpsCamera *camera, AVD_Vector3 movement)
+{
+    AVD_ASSERT(camera != NULL);
+
+    if (camera->freezeAxis[0]) {
+        movement.x = 0.0f;
+    } else if (camera->positionBoundsEnabled) {
+        movement.x = PRIV_avdFpsCameraConstrainMovementComponent(
+            camera->cameraPosition.x,
+            movement.x,
+            camera->positionBoundsMin.x,
+            camera->positionBoundsMax.x);
+    }
+    if (camera->freezeAxis[1]) {
+        movement.y = 0.0f;
+    } else if (camera->positionBoundsEnabled) {
+        movement.y = PRIV_avdFpsCameraConstrainMovementComponent(
+            camera->cameraPosition.y,
+            movement.y,
+            camera->positionBoundsMin.y,
+            camera->positionBoundsMax.y);
+    }
+    if (camera->freezeAxis[2]) {
+        movement.z = 0.0f;
+    } else if (camera->positionBoundsEnabled) {
+        movement.z = PRIV_avdFpsCameraConstrainMovementComponent(
+            camera->cameraPosition.z,
+            movement.z,
+            camera->positionBoundsMin.z,
+            camera->positionBoundsMax.z);
+    }
+
+    camera->cameraPosition = avdVec3Add(camera->cameraPosition, movement);
+}
+
+static void PRIV_avdFpsCameraClampPositionToBounds(AVD_FpsCamera *camera)
+{
+    AVD_ASSERT(camera != NULL);
+    if (!camera->positionBoundsEnabled) {
+        return;
+    }
+
+    camera->cameraPosition.x = AVD_CLAMP(
+        camera->cameraPosition.x,
+        camera->positionBoundsMin.x,
+        camera->positionBoundsMax.x);
+    camera->cameraPosition.y = AVD_CLAMP(
+        camera->cameraPosition.y,
+        camera->positionBoundsMin.y,
+        camera->positionBoundsMax.y);
+    camera->cameraPosition.z = AVD_CLAMP(
+        camera->cameraPosition.z,
+        camera->positionBoundsMin.z,
+        camera->positionBoundsMax.z);
+}
+
 static void PRIV_avdFpsCameraUpdate(AVD_FpsCamera *camera)
 {
     AVD_ASSERT(camera != NULL);
@@ -68,6 +140,40 @@ void avdFpsCameraSetPosition(AVD_FpsCamera *camera, AVD_Vector3 position)
         camera->cameraPosition.y = position.y;
     if (!camera->freezeAxis[2])
         camera->cameraPosition.z = position.z;
+    PRIV_avdFpsCameraClampPositionToBounds(camera);
+    PRIV_avdFpsCameraUpdate(camera);
+}
+
+void avdFpsCameraSetPositionBounds(AVD_FpsCamera *camera, AVD_Vector3 minimum, AVD_Vector3 maximum)
+{
+    AVD_ASSERT(camera != NULL);
+    if (minimum.x > maximum.x || minimum.y > maximum.y || minimum.z > maximum.z) {
+        AVD_ASSERT(minimum.x <= maximum.x && minimum.y <= maximum.y && minimum.z <= maximum.z);
+        return;
+    }
+
+    camera->positionBoundsMin     = minimum;
+    camera->positionBoundsMax     = maximum;
+    camera->positionBoundsEnabled = true;
+    PRIV_avdFpsCameraClampPositionToBounds(camera);
+    PRIV_avdFpsCameraUpdate(camera);
+}
+
+void avdFpsCameraClearPositionBounds(AVD_FpsCamera *camera)
+{
+    AVD_ASSERT(camera != NULL);
+    camera->positionBoundsEnabled = false;
+}
+
+void avdFpsCameraSetPitchLimits(AVD_FpsCamera *camera, AVD_Vector2 limits)
+{
+    AVD_ASSERT(camera != NULL);
+    if (limits.x > limits.y) {
+        AVD_ASSERT(limits.x <= limits.y);
+        return;
+    }
+
+    camera->pitchLimits = limits;
     PRIV_avdFpsCameraUpdate(camera);
 }
 
@@ -117,12 +223,7 @@ void avdFpsCameraMoveForward(AVD_FpsCamera *camera, AVD_Float distance)
 {
     AVD_ASSERT(camera != NULL);
     AVD_Vector3 delta = avdVec3Scale(camera->cameraDirection, distance);
-    if (!camera->freezeAxis[0])
-        camera->cameraPosition.x += delta.x;
-    if (!camera->freezeAxis[1])
-        camera->cameraPosition.y += delta.y;
-    if (!camera->freezeAxis[2])
-        camera->cameraPosition.z += delta.z;
+    PRIV_avdFpsCameraConstrainMovement(camera, delta);
     PRIV_avdFpsCameraUpdate(camera);
 }
 
@@ -131,20 +232,14 @@ void avdFpsCameraMoveRight(AVD_FpsCamera *camera, AVD_Float distance)
     AVD_ASSERT(camera != NULL);
     AVD_Vector3 right = avdVec3Normalize(avdVec3Cross(camera->cameraDirection, avdVec3(0.0f, 1.0f, 0.0f)));
     AVD_Vector3 delta = avdVec3Scale(right, distance);
-    if (!camera->freezeAxis[0])
-        camera->cameraPosition.x += delta.x;
-    if (!camera->freezeAxis[1])
-        camera->cameraPosition.y += delta.y;
-    if (!camera->freezeAxis[2])
-        camera->cameraPosition.z += delta.z;
+    PRIV_avdFpsCameraConstrainMovement(camera, delta);
     PRIV_avdFpsCameraUpdate(camera);
 }
 
 void avdFpsCameraMoveUp(AVD_FpsCamera *camera, AVD_Float distance)
 {
     AVD_ASSERT(camera != NULL);
-    if (!camera->freezeAxis[1])
-        camera->cameraPosition.y += distance;
+    PRIV_avdFpsCameraConstrainMovement(camera, avdVec3(0.0f, distance, 0.0f));
     PRIV_avdFpsCameraUpdate(camera);
 }
 
@@ -164,12 +259,7 @@ void avdFpsCameraOnInputEvent(AVD_FpsCamera *camera, AVD_InputEvent *event, AVD_
         dirty = true;
     } else if (event->type == AVD_INPUT_EVENT_MOUSE_SCROLL) {
         AVD_Vector3 delta = avdVec3Scale(camera->cameraDirection, event->mouseScroll.y * camera->moveSpeed);
-        if (!camera->freezeAxis[0])
-            camera->cameraPosition.x += delta.x;
-        if (!camera->freezeAxis[1])
-            camera->cameraPosition.y += delta.y;
-        if (!camera->freezeAxis[2])
-            camera->cameraPosition.z += delta.z;
+        PRIV_avdFpsCameraConstrainMovement(camera, delta);
         dirty = true;
     }
 
@@ -204,12 +294,7 @@ void avdFpsCameraUpdate(AVD_FpsCamera *camera, AVD_Input *input, AVD_Float delta
         if (input->keyState[GLFW_KEY_E])
             delta = avdVec3Add(delta, avdVec3Scale(up, -camera->moveSpeed));
         if (delta.x != 0.0f || delta.y != 0.0f || delta.z != 0.0f) {
-            if (!camera->freezeAxis[0])
-                camera->cameraPosition.x += delta.x * deltaTime;
-            if (!camera->freezeAxis[1])
-                camera->cameraPosition.y += delta.y * deltaTime;
-            if (!camera->freezeAxis[2])
-                camera->cameraPosition.z += delta.z * deltaTime;
+            PRIV_avdFpsCameraConstrainMovement(camera, avdVec3Scale(delta, deltaTime));
             dirty = true;
         }
     }

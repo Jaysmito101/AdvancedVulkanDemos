@@ -51,8 +51,16 @@ static bool PRIV_avdSetupMainMenuCard(const char *imageAsset, const char *title,
     snprintf(debugName, sizeof(debugName), "[DescriptorSet][Scene]:MainMenu/Card/%s", title);
     AVD_DEBUG_VK_SET_OBJECT_NAME(VK_OBJECT_TYPE_DESCRIPTOR_SET, card->descriptorSet, debugName);
 
+    VkDescriptorImageInfo thumbnailImageInfo = avdVulkanImageSubresourceGetDescriptorInfo(
+        &card->thumbnailImage.defaultSubresource,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VkWriteDescriptorSet writeDescriptorSet = {0};
-    AVD_CHECK(avdWriteImageDescriptorSet(&writeDescriptorSet, card->descriptorSet, 0, &card->thumbnailImage.defaultSubresource.descriptorImageInfo));
+    AVD_CHECK(avdWriteImageDescriptorSet(
+        &writeDescriptorSet,
+        card->descriptorSet,
+        0,
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        &thumbnailImageInfo));
     vkUpdateDescriptorSets(vulkan->device, 1, &writeDescriptorSet, 0, NULL);
 
     return true;
@@ -83,10 +91,11 @@ static bool PRIV_avdSetupMainMenuCards(AVD_SceneMainMenu *mainMenu, AVD_AppState
             continue; // Skip the main menu itself
         }
 
-        card = &mainMenu->cards[mainMenu->cardCount++];
+        card                       = &mainMenu->cards[mainMenu->cardCount++];
+        const char *thumbnailAsset = api[i].thumbnailAsset != NULL ? api[i].thumbnailAsset : api[i].id;
         AVD_CHECK(
             PRIV_avdSetupMainMenuCard(
-                api[i].id,
+                thumbnailAsset,
                 api[i].displayName,
                 (AVD_SceneType)i,
                 card,

@@ -232,6 +232,14 @@ static bool PRIV_avdSceneHLSPlayerUpdateContexts(AVD_AppState *appState, AVD_Sce
             source->firstBound = true;
             AVD_LOG_WARN_DEBOUNCED(1000, "decoded frame %zu at time (time: %.3f/%zu, curren time: %.3f) %.3f seconds", frame->index, frame->timestampSeconds, frame->absoluteDisplayOrder, avdSceneHLSPlayerContextGetTime(&source->player), time);
 
+            VkDescriptorImageInfo descriptorImageInfo[2] = {
+                avdVulkanImageSubresourceGetDescriptorInfo(
+                    &frame->ycbcrSubresource.raw.luma,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+                avdVulkanImageSubresourceGetDescriptorInfo(
+                    &frame->ycbcrSubresource.raw.chroma,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+            };
             VkWriteDescriptorSet descriptorWrite[2] = {
                 {
                     .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -240,7 +248,7 @@ static bool PRIV_avdSceneHLSPlayerUpdateContexts(AVD_AppState *appState, AVD_Sce
                     .dstArrayElement = (AVD_UInt32)i * 2 + 0,
                     .descriptorCount = 1,
                     .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    .pImageInfo      = &frame->ycbcrSubresource.raw.luma.descriptorImageInfo,
+                    .pImageInfo      = &descriptorImageInfo[0],
                 },
                 {
                     .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -249,7 +257,7 @@ static bool PRIV_avdSceneHLSPlayerUpdateContexts(AVD_AppState *appState, AVD_Sce
                     .dstArrayElement = (AVD_UInt32)i * 2 + 1,
                     .descriptorCount = 1,
                     .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    .pImageInfo      = &frame->ycbcrSubresource.raw.chroma.descriptorImageInfo,
+                    .pImageInfo      = &descriptorImageInfo[1],
                 },
             };
             vkUpdateDescriptorSets(appState->vulkan.device, 2, descriptorWrite, 0, NULL);

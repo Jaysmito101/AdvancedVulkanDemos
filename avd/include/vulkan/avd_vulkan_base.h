@@ -46,6 +46,7 @@ typedef struct AVD_VulkanFeatures {
     bool videoDecode;
     bool videoEncode;
     bool ycbcrConversion;
+    bool shaderStorageImageExtendedFormats;
 
     VkVideoCapabilitiesKHR videoCapabilitiesDecode;
     VkVideoDecodeCapabilitiesKHR videoDecodeCapabilities;
